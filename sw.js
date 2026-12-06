@@ -1,10 +1,10 @@
-const CACHE_NAME = "1min-english-v7";
+const CACHE_NAME = "1min-english-v8";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=7",
-  "./data.js?v=7",
-  "./app.js?v=7",
+  "./style.css?v=8",
+  "./data.js?v=8",
+  "./app.js?v=8",
   "./manifest.json",
   "./icon.svg",
   "./icon-192.png",

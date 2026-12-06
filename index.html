@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -131,6 +131,13 @@
           </div>
         </div>
         <div class="next-topic-row">
+          <select id="selectQuickDifficulty" class="text-input" style="margin-bottom:8px;">
+            <option value="auto">난이도: 자동 점진 상승 (중학A1 → 초급A2 → 중급B1)</option>
+            <option value="A1">난이도: 중학 기초 A1 (중학교 수준 · 아주 쉬움)</option>
+            <option value="A2">난이도: 초급 A2 (쉽고 짧은 일상 문장)</option>
+            <option value="B1">난이도: 중급 B1 (자연스러운 일상 영어)</option>
+            <option value="B2">난이도: 중상급 B2 (풍부한 어휘와 관용표현)</option>
+          </select>
           <input type="text" id="nextTopicInput" class="text-input" placeholder="원하는 주제 입력 (비워두면 AI가 새 주제 자동 추천)" />
         </div>
         <div class="next-step-actions">
@@ -257,7 +264,8 @@
         <div class="form-group">
           <label for="selectDifficulty"><strong>다음 단계 생성 난이도</strong></label>
           <select id="selectDifficulty" class="text-input">
-            <option value="auto">자동 점진 상승 (초급 → 중급 → 중상급)</option>
+            <option value="auto">자동 점진 상승 (중학 A1 → 초급 A2 → 중급 B1 → B2)</option>
+            <option value="A1">중학 기초 (A1 · 중학교 수준, 아주 쉬운 짧은 문장)</option>
             <option value="A2">초급 (A2 · 쉽고 짧은 문장)</option>
             <option value="B1">중급 (B1 · 자연스러운 일상 영어)</option>
             <option value="B2">중상급 (B2 · 풍부한 어휘와 관용표현)</option>
@@ -369,7 +377,7 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="data.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

@@ -80,6 +80,7 @@
     grammarLoading: $("grammarLoading"),
     grammarContent: $("grammarContent"),
     nextStepNum: $("nextStepNum"),
+    selectQuickDifficulty: $("selectQuickDifficulty"),
     nextTopicInput: $("nextTopicInput"),
     btnCompleteOnly: $("btnCompleteOnly"),
     btnCompleteAndGenerate: $("btnCompleteAndGenerate"),
@@ -135,18 +136,20 @@
       if (!mergedSettings.ttsModel) {
         mergedSettings.ttsModel = DEFAULT_TTS_MODEL;
       }
+      const mergeDefaults = (savedArr, defArr) => {
+        if (!Array.isArray(savedArr) || !savedArr.length) return defArr;
+        const existingIds = new Set(savedArr.map((x) => x.id));
+        const missingFront = defArr.filter((x) => !existingIds.has(x.id) && x.step === 0);
+        return [...missingFront, ...savedArr];
+      };
       return {
         ...defaultState,
         ...parsed,
         currentIndex: { ...defaultState.currentIndex, ...(parsed.currentIndex || {}) },
         settings: mergedSettings,
         lessons: {
-          diary: (parsed.lessons && parsed.lessons.diary && parsed.lessons.diary.length)
-            ? parsed.lessons.diary
-            : defaultState.lessons.diary,
-          conversation: (parsed.lessons && parsed.lessons.conversation && parsed.lessons.conversation.length)
-            ? parsed.lessons.conversation
-            : defaultState.lessons.conversation
+          diary: mergeDefaults(parsed.lessons && parsed.lessons.diary, defaultState.lessons.diary),
+          conversation: mergeDefaults(parsed.lessons && parsed.lessons.conversation, defaultState.lessons.conversation)
         }
       };
     } catch (e) {
@@ -320,7 +323,12 @@
     els.btnToggleBookmark.textContent = lesson.bookmarked ? "★ 즐겨찾기됨" : "☆ 즐겨찾기";
     els.btnToggleBookmark.classList.toggle("active", !!lesson.bookmarked);
 
-    els.nextStepNum.textContent = String(list.length + 1);
+    // 다음 단계 번호 & 빠른 난이도 선택 동기화
+    const maxStep = list.reduce((m, x) => Math.max(m, Number(x.step) || 0), 0);
+    els.nextStepNum.textContent = String(maxStep + 1);
+    if (els.selectQuickDifficulty) {
+      els.selectQuickDifficulty.value = state.settings.difficulty || "auto";
+    }
     els.btnCompleteOnly.textContent = lesson.completed ? "✓ 완료 해제" : "✓ 완료만 체크";
 
     els.sentenceList.innerHTML = lesson.sentences
@@ -1112,30 +1120,37 @@ items는 지문에서 가장 중요한 4~6개 핵심 문법 포인트를 뽑아 
 
   function getTargetLevel(nextStepNum) {
     const pref = state.settings.difficulty || "auto";
+    if (pref === "A1") return "중학 기초 A1";
     if (pref === "A2") return "초급 A2";
     if (pref === "B1") return "중급 B1";
     if (pref === "B2") return "중상급 B2";
-    if (nextStepNum <= 3) return "초급 A2";
-    if (nextStepNum <= 7) return "중급 B1";
+    if (nextStepNum <= 2) return "중학 기초 A1";
+    if (nextStepNum <= 4) return "초급 A2";
+    if (nextStepNum <= 8) return "중급 B1";
     return "중상급 B2";
   }
 
   async function completeAndGenerateNextStep() {
     const currentLesson = getCurrentLesson();
     const list = getCurrentLessons();
-    const nextStepNum = list.length + 1;
+    const maxStep = list.reduce((m, x) => Math.max(m, Number(x.step) || 0), 0);
+    const nextStepNum = maxStep + 1;
     const targetLevel = getTargetLevel(nextStepNum);
     const customTopic = (els.nextTopicInput.value || "").trim();
     const prevTitles = list.slice(-10).map((l) => l.title).join(", ");
     const isConv = state.mode === "conversation";
+    const levelGuide = targetLevel.includes("A1")
+      ? "한국 중학교 1~2학년 수준의 아주 쉬운 기초 영단어와 짧은 단문(한 문장 8~12단어) 위주, be동사·일반동사 현재/과거·can·like to 등 기초 문법만 사용"
+      : "실생활에서 바로 쓰이는 자연스러운 원어민 표현 사용";
 
     const prompt = `
-당신은 한국인 성인을 위한 실용 영어 학습 콘텐츠 작가입니다.
+당신은 한국인 학습자를 위한 실용 영어 학습 콘텐츠 작가입니다.
 다음 단계(Step ${nextStepNum})의 1분 분량 영어 학습 지문과 문법 해설을 새로 생성해 주세요.
 
 [모드]: ${isConv ? "일상회화 (화자 A와 B가 자연스럽게 주고받는 8문장 대화)" : "영어일기 (1인칭 시점의 자연스러운 하루 일기 8문장)"}
 [목표 난이도]: ${targetLevel}
-[분량 조건]: 전체 약 125~145단어 (천천히 읽었을 때 정확히 1분 분량), 정확히 8문장
+[난이도 세부 지침]: ${levelGuide}
+[분량 조건]: 전체 약 ${targetLevel.includes("A1") ? "85~110단어" : "125~145단어"} (천천히 읽었을 때 약 1분 분량), 정확히 8문장
 [기존 학습 주제 (중복 금지)]: ${prevTitles}
 [사용자 요청 주제]: ${customTopic || "없음 (일상생활에서 바로 써먹기 좋은 신선한 주제를 직접 선정)"}
 
@@ -1423,6 +1438,15 @@ grammar.items는 4~5개로 작성하세요.
     });
 
     els.btnCompleteAndGenerate.addEventListener("click", completeAndGenerateNextStep);
+
+    if (els.selectQuickDifficulty) {
+      els.selectQuickDifficulty.addEventListener("change", () => {
+        state.settings.difficulty = els.selectQuickDifficulty.value;
+        saveState();
+        const label = els.selectQuickDifficulty.options[els.selectQuickDifficulty.selectedIndex]?.text || "";
+        showToast(`📚 ${label}`);
+      });
+    }
 
     // 오디오 컨트롤
     els.btnPlayOnce.addEventListener("click", () => startPlayback(false));

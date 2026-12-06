@@ -4,6 +4,69 @@
 window.INITIAL_LESSONS = {
   diary: [
     {
+      id: "diary-0",
+      step: 0,
+      level: "중학 기초 A1",
+      title: "My Happy Sunday",
+      subtitle: "나의 즐거운 일요일 (중학 기초)",
+      completed: false,
+      bookmarked: false,
+      sentences: [
+        {
+          en: "Today is Sunday, and the weather is very sunny and warm.",
+          ko: "오늘은 일요일이고, 날씨가 아주 화창하고 따뜻하다."
+        },
+        {
+          en: "I got up at eight o'clock and ate eggs and toast for breakfast.",
+          ko: "나는 8시에 일어나서 아침으로 달걀과 토스트를 먹었다."
+        },
+        {
+          en: "After breakfast, I cleaned my room and watered the small plants.",
+          ko: "아침 식사 후에 나는 내 방을 청소하고 작은 화분들에 물을 주었다."
+        },
+        {
+          en: "In the afternoon, I went to the park with my best friend Minji.",
+          ko: "오후에 나는 가장 친한 친구 민지와 함께 공원에 갔다."
+        },
+        {
+          en: "We rode bikes near the river and drank cold orange juice.",
+          ko: "우리는 강 근처에서 자전거를 탔고 시원한 오렌지 주스를 마셨다."
+        },
+        {
+          en: "We talked a lot about our favorite movies and funny school stories.",
+          ko: "우리는 우리가 좋아하는 영화와 재미있는 학교 이야기에 대해 많이 나누었다."
+        },
+        {
+          en: "I came back home at six and had delicious noodles with my family.",
+          ko: "나는 6시에 집에 돌아와서 가족들과 맛있는 국수를 먹었다."
+        },
+        {
+          en: "It was a very simple day, but I feel really happy right now.",
+          ko: "아주 소박한 하루였지만, 나는 지금 정말 행복하다."
+        }
+      ],
+      grammar: {
+        overview: "중학교 1~2학년 필수 기초 시제인 일반동사 과거형(got up, ate, went, rode, drank)과 be동사(is, was)를 자연스럽게 익히는 일기입니다.",
+        items: [
+          {
+            en: "got up / ate / went / rode / drank",
+            desc: "불규칙 과거동사 5종(get→got, eat→ate, go→went, ride→rode, drink→drank)은 영어일기에서 매일 쓰이는 핵심 단어입니다.",
+            vocab: ["get up (일어나다)", "ride a bike (자전거를 타다)"]
+          },
+          {
+            en: "ate eggs and toast for breakfast",
+            desc: "'아침/점심/저녁으로 ~을 먹다'라고 할 때 전치사 'for'를 써서 'for breakfast / for lunch / for dinner'로 표현합니다.",
+            vocab: ["for breakfast (아침으로)", "clean my room (방 청소하다)"]
+          },
+          {
+            en: "talked a lot about ~",
+            desc: "'~에 대해 많이 이야기하다'는 'talk a lot about + 명사' 형태로 쓰면 아주 자연스럽습니다.",
+            vocab: ["a lot (많이)", "right now (지금 당장)"]
+          }
+        ]
+      }
+    },
+    {
       id: "diary-1",
       step: 1,
       level: "초급 A2",
@@ -117,6 +180,77 @@ window.INITIAL_LESSONS = {
     }
   ],
   conversation: [
+    {
+      id: "conv-0",
+      step: 0,
+      level: "중학 기초 A1",
+      title: "Meeting a New Friend",
+      subtitle: "새 친구와 반갑게 인사하기 (중학 기초)",
+      completed: false,
+      bookmarked: false,
+      sentences: [
+        {
+          speaker: "A",
+          en: "Hi! My name is Sora. Are you new in this English class?",
+          ko: "안녕! 내 이름은 소라야. 이 영어 수업에 새로 왔니?"
+        },
+        {
+          speaker: "B",
+          en: "Hello, Sora! Yes, I am. My name is Tom. Nice to meet you.",
+          ko: "안녕, 소라! 응, 맞아. 내 이름은 톰이야. 만나서 반가워."
+        },
+        {
+          speaker: "A",
+          en: "Nice to meet you, too, Tom. Where do you live around here?",
+          ko: "나도 만나서 반가워, 톰. 이 근처 어디에 살아?"
+        },
+        {
+          speaker: "B",
+          en: "I live near the subway station. It takes only ten minutes on foot.",
+          ko: "지하철역 근처에 살아. 걸어서 딱 10분 걸려."
+        },
+        {
+          speaker: "A",
+          en: "Oh, that is very close! What do you like to do in your free time?",
+          ko: "오, 정말 가깝네! 쉬는 시간에는 뭐 하는 걸 좋아해?"
+        },
+        {
+          speaker: "B",
+          en: "I like to listen to music and play soccer with my friends. How about you?",
+          ko: "나는 음악 듣고 친구들이랑 축구하는 걸 좋아해. 너는 어때?"
+        },
+        {
+          speaker: "A",
+          en: "I love watching movies and eating sweet bread at small cafes.",
+          ko: "나는 영화 보고 작은 카페에서 달콤한 빵 먹는 걸 정말 좋아해."
+        },
+        {
+          speaker: "B",
+          en: "That sounds great! Let's study hard together and have fun this semester.",
+          ko: "정말 좋다! 이번 학기에 같이 열심히 공부하고 즐겁게 보내자."
+        }
+      ],
+      grammar: {
+        overview: "중학교 기초 회화의 핵심인 be동사 의문문(Are you ~?), 일반동사 의문문(Where do you ~?, What do you like to ~?), 그리고 제안 표현(Let's ~)을 익힙니다.",
+        items: [
+          {
+            en: "Where do you live? / What do you like to do?",
+            desc: "일반동사(live, like)로 질문할 때는 주어(you) 앞에 'do'를 붙입니다. 'like to + 동사원형'은 '~하는 것을 좋아하다'라는 뜻입니다.",
+            vocab: ["in your free time (여가 시간에)", "around here (이 근처에)"]
+          },
+          {
+            en: "It takes only ten minutes on foot.",
+            desc: "시간이 걸린다고 말할 때 'It takes + 시간' 패턴을 씁니다. '걸어서'는 'on foot'으로 외워두면 편리합니다.",
+            vocab: ["It takes ~ (~가 걸리다)", "on foot (걸어서)"]
+          },
+          {
+            en: "Let's study hard together",
+            desc: "'Let's + 동사원형'은 '같이 ~하자!'라고 제안할 때 쓰는 가장 기본적인 회화 표현입니다.",
+            vocab: ["Let's ~ (~하자)", "How about you? (너는 어때?)"]
+          }
+        ]
+      }
+    },
     {
       id: "conv-1",
       step: 1,
