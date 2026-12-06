@@ -13,7 +13,7 @@
   const defaultState = {
     mode: "diary", // "diary" | "conversation"
     currentIndex: { diary: 0, conversation: 0 },
-    showKo: true,
+    viewMode: "both", // "both" | "en" | "blind"
     theme: "light",
     hideHelp: false,
     settings: {
@@ -74,13 +74,18 @@
     lessonTitle: $("lessonTitle"),
     lessonSubtitle: $("lessonSubtitle"),
     lessonGoal: $("lessonGoal"),
-    btnToggleKo: $("btnToggleKo"),
+    btnViewMode: $("btnViewMode"),
     btnToggleBookmark: $("btnToggleBookmark"),
     speakingStatus: $("speakingStatus"),
     sentenceList: $("sentenceList"),
     btnExplainGemini: $("btnExplainGemini"),
     grammarLoading: $("grammarLoading"),
     grammarContent: $("grammarContent"),
+    writingInput: $("writingInput"),
+    btnWritingHint: $("btnWritingHint"),
+    btnReviewWriting: $("btnReviewWriting"),
+    writingLoading: $("writingLoading"),
+    writingFeedback: $("writingFeedback"),
     nextStepNum: $("nextStepNum"),
     selectQuickDifficulty: $("selectQuickDifficulty"),
     nextTopicInput: $("nextTopicInput"),
@@ -337,8 +342,20 @@
     els.btnPrevStep.disabled = idx <= 0;
     els.btnNextStep.disabled = idx >= list.length - 1;
 
-    els.btnToggleKo.textContent = state.showKo ? "한글 해석 ON" : "한글 해석 OFF";
-    els.btnToggleKo.classList.toggle("active", state.showKo);
+    // 3단계 청취/자막 모드 버튼 (영+한 → 영어만 → 🎧 귀뚫기 블라인드)
+    const vm = state.viewMode || "both";
+    if (els.btnViewMode) {
+      if (vm === "both") {
+        els.btnViewMode.textContent = "👁️ 영+한 보기";
+        els.btnViewMode.classList.add("active");
+      } else if (vm === "en") {
+        els.btnViewMode.textContent = "🔤 영어만 보기";
+        els.btnViewMode.classList.add("active");
+      } else {
+        els.btnViewMode.textContent = "🎧 귀뚫기(가림)";
+        els.btnViewMode.classList.add("active");
+      }
+    }
     els.btnToggleBookmark.textContent = lesson.bookmarked ? "★ 즐겨찾기됨" : "☆ 즐겨찾기";
     els.btnToggleBookmark.classList.toggle("active", !!lesson.bookmarked);
 
@@ -350,12 +367,13 @@
     }
     els.btnCompleteOnly.textContent = lesson.completed ? "✓ 완료 해제" : "✓ 완료만 체크";
 
+    els.sentenceList.classList.toggle("blind-mode", vm === "blind");
     els.sentenceList.innerHTML = lesson.sentences
       .map((s, i) => {
         const speakerBadge = s.speaker
           ? `<span class="sentence-speaker ${s.speaker === "B" ? "speaker-b" : ""}">${escapeHtml(s.speaker)}</span>`
           : "";
-        const koHtml = state.showKo && s.ko
+        const koHtml = (vm === "both" || vm === "blind") && s.ko
           ? `<p class="sentence-ko">${escapeHtml(s.ko)}</p>`
           : "";
         const activeCls = audioState.isPlaying && audioState.currentSentenceIdx === i ? "active-speaking" : "";
@@ -370,12 +388,16 @@
 
     els.sentenceList.querySelectorAll(".sentence-item").forEach((el) => {
       el.addEventListener("click", () => {
+        if ((state.viewMode || "both") === "blind") {
+          el.classList.toggle("revealed");
+        }
         const sIdx = Number(el.dataset.idx);
         playSingleSentence(sIdx);
       });
     });
 
     renderGrammar(lesson);
+    renderWritingSection(lesson);
 
     els.selectRate.value = String(state.settings.rate || 0.95);
     if ([...els.selectVoice.options].some((o) => o.value === state.settings.voiceName)) {
@@ -419,6 +441,84 @@
       ${g.overview ? `<div class="grammar-overview"><strong>핵심 요약:</strong> ${escapeHtml(g.overview)}</div>` : ""}
       ${itemsHtml}
     `;
+  }
+
+  function renderWritingSection(lesson) {
+    if (!els.writingInput || !els.writingFeedback) return;
+    els.writingInput.value = lesson.userWriting || "";
+    const fb = lesson.writingFeedback;
+    if (!fb) {
+      els.writingFeedback.classList.add("hidden");
+      els.writingFeedback.innerHTML = "";
+      return;
+    }
+    const vocabTags = (fb.advancedVocab || [])
+      .map((v) => `<span class="vocab-tag">💎 ${escapeHtml(v)}</span>`)
+      .join("");
+    els.writingFeedback.innerHTML = `
+      <div class="fb-box fb-fix">
+        <span class="fb-label">✅ 1단계 · 문법 교정</span>
+        <p class="fb-en">${escapeHtml(fb.corrected || "")}</p>
+        <p class="fb-note">${escapeHtml(fb.fixNote || "")}</p>
+      </div>
+      <div class="fb-box fb-native">
+        <span class="fb-label">🗣️ 2단계 · 자연스러운 원어민 표현</span>
+        <p class="fb-en">${escapeHtml(fb.natural || "")}</p>
+        <p class="fb-note">${escapeHtml(fb.naturalNote || "")}</p>
+      </div>
+      <div class="fb-box fb-adv">
+        <span class="fb-label">💎 3단계 · 고급 어휘 업그레이드 (C1 감각)</span>
+        <p class="fb-en">${escapeHtml(fb.advanced || "")}</p>
+        <p class="fb-note">${escapeHtml(fb.advancedNote || "")}</p>
+        ${vocabTags ? `<div class="grammar-vocab-tags">${vocabTags}</div>` : ""}
+      </div>
+    `;
+    els.writingFeedback.classList.remove("hidden");
+  }
+
+  async function reviewUserWriting() {
+    const lesson = getCurrentLesson();
+    const userText = (els.writingInput.value || "").trim();
+    if (!userText) {
+      showToast("✍️ 먼저 영어로 1~2문장을 자유롭게 써 보세요!");
+      els.writingInput.focus();
+      return;
+    }
+
+    const prompt = `
+당신은 한국인 학습자의 영어 작문 능력과 고급 어휘력을 길러주는 최고의 1:1 원어민+한국인 영어 코치입니다.
+학습자가 [${lesson.level}] "${lesson.title}" (목표: ${lesson.goal || "실용 영어"})을 공부한 뒤 아래 문장을 직접 영작했습니다.
+
+[학습자 영작]:
+${userText}
+
+학습자가 자신감을 얻으면서도 문법 교정 → 자연스러운 원어민 표현 → 세련된 고급 어휘(B2~C1) 구사까지 한 번에 체득할 수 있도록 아래 JSON 형식으로만 응답하세요:
+{
+  "corrected": "학습자 문장의 틀린 문법/관사/시제만 정확히 고친 영어 문장",
+  "fixNote": "어디를 왜 고쳤는지 중학생도 이해하게 친절한 한국어 설명 (1~2문장)",
+  "natural": "같은 뜻으로 실제 미국인이 일상에서 가장 자연스럽게 말하는 영어 문장",
+  "naturalNote": "원어민 표현 포인트 한국어 설명 (1문장)",
+  "advanced": "같은 내용을 한 단계 격상시킨 세련된 고급 어휘·구문 영어 문장 (고급 에세이/스피킹 수준)",
+  "advancedNote": "고급 어휘가 주는 뉘앙스 차이를 한국어로 1~2문장 설명",
+  "advancedVocab": ["고급표현1 (뜻)", "고급표현2 (뜻)", "고급표현3 (뜻)"]
+}
+`.trim();
+
+    els.btnReviewWriting.disabled = true;
+    els.writingLoading.classList.remove("hidden");
+    try {
+      const fb = await callGeminiJson(prompt);
+      lesson.userWriting = userText;
+      lesson.writingFeedback = fb;
+      saveState();
+      renderWritingSection(lesson);
+      showToast("💎 3단 첨삭 & 고급 어휘 업그레이드가 완료되었습니다!");
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`, 4000);
+    } finally {
+      els.btnReviewWriting.disabled = false;
+      els.writingLoading.classList.add("hidden");
+    }
   }
 
   function highlightActiveSentence(idx) {
@@ -1152,10 +1252,12 @@ items는 지문에서 가장 중요한 4~6개 핵심 문법 포인트를 뽑아 
         };
       }
       return {
-        level: nextStepNum <= 14 ? `중급 ${nextStepNum}단계 (B1+)` : `중상급 ${nextStepNum}단계 (B2)`,
-        goal: "이전 단계 문법을 복습하며 원어민 실전 표현·구동사 2개 확장하기",
-        guide: "이전 단계보다 어휘와 문장 연결을 한 계단 자연스럽게 높이고, 실생활에 바로 쓰는 원어민 구동사 2개를 녹여내기",
-        wordRange: "130~150단어"
+        level: nextStepNum <= 13 ? `중급 ${nextStepNum}단계 (B1+)` : nextStepNum <= 17 ? `중상급 ${nextStepNum}단계 (B2)` : `고급 ${nextStepNum}단계 (C1)`,
+        goal: nextStepNum <= 17
+          ? "이전 단계 문법을 복습하며 원어민 실전 구동사·고급 어휘 2개 확장하기"
+          : "C1 고급 어휘와 세련된 구문으로 원어민 에세이·토론 수준 표현 구사하기",
+        guide: "이전 단계보다 어휘 수준을 한 계단 높이고, 실생활·비즈니스에서 빛나는 고급 어휘 2~3개를 자연스럽게 녹여내기",
+        wordRange: "130~155단어"
       };
     }
 
@@ -1474,11 +1576,37 @@ grammar.items는 3~5개로 작성하세요.
       btn.addEventListener("click", () => renderStepListModal(btn.dataset.filter));
     });
 
-    els.btnToggleKo.addEventListener("click", () => {
-      state.showKo = !state.showKo;
-      saveState();
-      renderAll();
-    });
+    // 3단계 청취/자막 모드 순환 (영+한 → 영어만 → 🎧 귀뚫기 블라인드)
+    if (els.btnViewMode) {
+      els.btnViewMode.addEventListener("click", () => {
+        const order = ["both", "en", "blind"];
+        const nextIdx = (order.indexOf(state.viewMode || "both") + 1) % order.length;
+        state.viewMode = order[nextIdx];
+        saveState();
+        renderAll();
+        if (state.viewMode === "blind") {
+          showToast("🎧 귀뚫기 모드 ON! 글자를 가리고 귀로만 들어보세요. (문장 터치 시 확인)", 3200);
+        } else if (state.viewMode === "en") {
+          showToast("🔤 영어만 보기 모드 (직독직해 훈련)");
+        } else {
+          showToast("👁️ 영어 + 한글 해석 보기");
+        }
+      });
+    }
+
+    // ✍️ 영작 훈련 & 3단 첨삭
+    if (els.btnReviewWriting) {
+      els.btnReviewWriting.addEventListener("click", reviewUserWriting);
+    }
+    if (els.btnWritingHint) {
+      els.btnWritingHint.addEventListener("click", () => {
+        const lesson = getCurrentLesson();
+        const mission = `이번 단계 목표 [${lesson.goal || lesson.title}]을 활용해서 오늘 나의 하루나 생각을 영어로 2문장만 적어보세요!`;
+        els.writingInput.placeholder = mission;
+        els.writingInput.focus();
+        showToast(`💡 미션: ${lesson.goal || lesson.title}`, 3500);
+      });
+    }
 
     els.btnToggleBookmark.addEventListener("click", () => {
       const lesson = getCurrentLesson();

@@ -450,6 +450,94 @@ html, body {
   border-color: var(--highlight-border);
 }
 
+/* 🎧 귀뚫기 블라인드 모드 */
+.sentence-list.blind-mode .sentence-en,
+.sentence-list.blind-mode .sentence-ko {
+  filter: blur(7px);
+  user-select: none;
+  transition: filter 0.2s ease;
+}
+
+.sentence-list.blind-mode .sentence-item.revealed .sentence-en,
+.sentence-list.blind-mode .sentence-item.revealed .sentence-ko {
+  filter: none;
+  user-select: text;
+}
+
+/* ✍️ 영작 훈련 카드 */
+.writing-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+
+.writing-textarea {
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.writing-textarea:focus {
+  border-color: var(--primary);
+}
+
+.writing-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.writing-feedback {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.fb-box {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+.fb-box.fb-fix { border-left: 4px solid var(--success); }
+.fb-box.fb-native { border-left: 4px solid var(--primary); }
+.fb-box.fb-adv { border-left: 4px solid var(--accent); background: var(--accent-soft); }
+
+.fb-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  margin-bottom: 4px;
+  display: block;
+}
+
+.fb-en {
+  font-size: 14.5px;
+  font-weight: 700;
+  margin: 0 0 4px;
+  color: var(--text);
+}
+
+.fb-note {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: 0;
+}
+
 .sentence-speaker {
   display: inline-block;
   font-size: 11px;

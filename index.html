@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -81,10 +81,10 @@
         </div>
 
         <div class="quick-tools-row">
-          <button id="btnToggleKo" class="chip-btn active">한글 해석 ON</button>
+          <button id="btnViewMode" class="chip-btn active">👁️ 영+한 보기</button>
           <button id="btnToggleBookmark" class="chip-btn">☆ 즐겨찾기</button>
           <button id="btnOpenStepListSmall" class="chip-btn">📚 목록</button>
-          <button id="btnOpenNewCustom" class="chip-btn">＋ 새 단계 생성</button>
+          <button id="btnOpenNewCustom" class="chip-btn">＋ 새 단계</button>
         </div>
       </section>
 
@@ -121,6 +121,28 @@
             <p>위 <strong>[✦ 문법 설명 받기]</strong> 버튼을 누르면 Gemini AI가 문장별 문법과 어법을 알기 쉽게 설명해 드립니다.</p>
           </div>
         </div>
+      </section>
+
+      <!-- ✍️ 영작 훈련 & Gemini 3단 첨삭 (작문 + 고급어휘 업그레이드) -->
+      <section class="writing-card">
+        <div class="grammar-header">
+          <div>
+            <h3>✍️ 오늘의 영작 훈련 &amp; 고급어휘 업그레이드</h3>
+            <p class="grammar-sub">이번 단계 표현을 써서 내 이야기를 1~3문장 영작해 보세요 (문법 교정 + 원어민 + 고급어휘 3단 첨삭)</p>
+          </div>
+        </div>
+        <textarea id="writingInput" class="writing-textarea" rows="3" placeholder="예: Today is warm. I am happy because I study English every day. (한글이 섞여도 괜찮아요!)"></textarea>
+        <div class="writing-actions">
+          <button id="btnWritingHint" class="btn-secondary" type="button">💡 영작 미션 받기</button>
+          <button id="btnReviewWriting" class="btn-gemini" type="button">
+            <span class="sparkle">✦</span> 3단 첨삭 &amp; 고급표현 받기
+          </button>
+        </div>
+        <div id="writingLoading" class="loading-box hidden">
+          <div class="spinner"></div>
+          <p>Gemini 선생님이 문법 교정·원어민 표현·고급 어휘 업그레이드를 작성 중입니다...</p>
+        </div>
+        <div id="writingFeedback" class="writing-feedback hidden"></div>
       </section>
 
       <!-- 학습 완료 & 다음 단계 자동 생성 CTA -->
@@ -378,7 +400,7 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script src="data.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
