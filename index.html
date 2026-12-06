@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,6 +24,7 @@
           <h1>1분 영어</h1>
         </div>
         <div class="header-actions">
+          <button id="btnInstallApp" class="btn-install-pill" title="바탕화면(홈 화면)에 앱으로 설치">📲 앱 설치</button>
           <button id="btnTheme" class="icon-btn" title="다크/라이트 모드" aria-label="테마 전환">🌙</button>
           <button id="btnHelp" class="icon-btn" title="사용법 튜토리얼" aria-label="사용법">?</button>
           <button id="btnSettings" class="icon-btn" title="Gemini API 및 설정" aria-label="설정">⚙️</button>
@@ -336,10 +337,46 @@
     </div>
   </div>
 
+  <!-- 모달 4: 바탕화면(홈 화면) 앱 설치 안내 -->
+  <div id="modalInstall" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>📲 바탕화면(홈 화면)에 앱으로 저장</h3>
+        <button class="modal-close" data-close="modalInstall" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body tutorial-body">
+        <div class="tut-step">
+          <span class="tut-num">1</span>
+          <div>
+            <strong>아이폰 (Safari)</strong>
+            <p>화면 맨 아래 <strong>공유 버튼(⬆️)</strong> 누르기 → 아래로 내려 <strong>[홈 화면에 추가]</strong> → 우측 상단 <strong>[추가]</strong>를 누르면 바탕화면에 앱 아이콘이 생성됩니다.</p>
+          </div>
+        </div>
+        <div class="tut-step">
+          <span class="tut-num">2</span>
+          <div>
+            <strong>갤럭시 (Chrome / 삼성 인터넷)</strong>
+            <p>우측 상단 <strong>메뉴(⋮)</strong> (또는 하단 <strong>≡</strong>) → <strong>[앱 설치]</strong> 또는 <strong>[홈 화면에 추가]</strong> → <strong>[설치]</strong>를 누르세요.</p>
+          </div>
+        </div>
+        <div class="tut-step">
+          <span class="tut-num">3</span>
+          <div>
+            <strong>PC (Chrome / Edge)</strong>
+            <p>주소창 오른쪽 끝의 <strong>앱 설치(⊕ / 모니터)</strong> 아이콘을 클릭하면 PC 바탕화면에 앱이 바로 설치됩니다.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-primary-gradient" style="width:100%" data-close="modalInstall">확인했어요</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="data.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

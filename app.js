@@ -55,6 +55,7 @@
   // DOM 요소 캐시
   const $ = (id) => document.getElementById(id);
   const els = {
+    btnInstallApp: $("btnInstallApp"),
     btnTheme: $("btnTheme"),
     btnHelp: $("btnHelp"),
     btnSettings: $("btnSettings"),
@@ -1507,9 +1508,45 @@ grammar.items는 4~5개로 작성하세요.
     }
   }
 
+  // PWA 바탕화면(홈 화면) 원클릭 설치 지원
+  let deferredInstallPrompt = null;
+  function initInstallPrompt() {
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    if (isStandalone && els.btnInstallApp) {
+      els.btnInstallApp.classList.add("hidden");
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (els.btnInstallApp) els.btnInstallApp.classList.remove("hidden");
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      if (els.btnInstallApp) els.btnInstallApp.classList.add("hidden");
+      showToast("🎉 바탕화면에 '1분 영어' 앱이 설치되었습니다!");
+    });
+
+    if (els.btnInstallApp) {
+      els.btnInstallApp.addEventListener("click", async () => {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+          if (choice && choice.outcome === "accepted") {
+            deferredInstallPrompt = null;
+          }
+        } else {
+          openModal("modalInstall");
+        }
+      });
+    }
+  }
+
   // 앱 시작
   processUrlHashParams();
   bindEvents();
+  initInstallPrompt();
   loadDeviceVoices();
   if ("speechSynthesis" in window) {
     window.speechSynthesis.onvoiceschanged = loadDeviceVoices;

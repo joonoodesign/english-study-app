@@ -112,7 +112,29 @@ html, body {
 
 .header-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+.btn-install-pill {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+}
+
+.btn-install-pill:active {
+  transform: scale(0.95);
 }
 
 .icon-btn {
