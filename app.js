@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "joonoo_1min_english_v2_curriculum";
+  const STORAGE_KEY = "joonoo_1min_english_v3_past_diary";
+  const PREV_STORAGE_KEY = "joonoo_1min_english_v2_curriculum";
   const LEGACY_STORAGE_KEY = "joonoo_1min_english_v1";
   const AUDIO_DB_NAME = "joonoo_1min_english_audio_cache";
   const AUDIO_STORE = "wav_blobs";
@@ -132,15 +133,25 @@
       let raw = localStorage.getItem(STORAGE_KEY);
       // v1에서 넘어온 사용자는 설정(음성/테마/API키)만 승계하고 새 Step 1 계단식 커리큘럼으로 시작
       if (!raw) {
-        const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        const legacyRaw = localStorage.getItem(PREV_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
         const fresh = JSON.parse(JSON.stringify(defaultState));
         if (legacyRaw) {
           try {
             const legacy = JSON.parse(legacyRaw);
             if (legacy.theme) fresh.theme = legacy.theme;
             if (legacy.hideHelp) fresh.hideHelp = legacy.hideHelp;
+            if (legacy.viewMode) fresh.viewMode = legacy.viewMode;
             if (legacy.settings) {
               fresh.settings = { ...fresh.settings, ...legacy.settings };
+            }
+            // 사용자가 직접 생성한 Step 4+ 지문이 있다면 그대로 보존!
+            if (legacy.lessons && Array.isArray(legacy.lessons.diary)) {
+              const extraDiary = legacy.lessons.diary.filter((x) => Number(x.step) >= 4);
+              fresh.lessons.diary = [...fresh.lessons.diary, ...extraDiary];
+            }
+            if (legacy.lessons && Array.isArray(legacy.lessons.conversation)) {
+              const extraConv = legacy.lessons.conversation.filter((x) => Number(x.step) >= 4);
+              fresh.lessons.conversation = [...fresh.lessons.conversation, ...extraConv];
             }
           } catch (_) {}
         }
@@ -1050,7 +1061,7 @@ ${userText}
 
       // ⚡ 1순위: 앱 자체 내장 오디오 (Step 1~3 기본 보이스) → 0.0초 즉시 재생!
       if (BUNDLED_AUDIO_IDS.has(lesson.id) && geminiVoice === "Zephyr") {
-        playFullAudioSrc(`./audio/${lesson.id}.wav`, lesson, sessionId);
+        playFullAudioSrc(`./audio/${lesson.id}.wav?v=14`, lesson, sessionId);
         return;
       }
 
@@ -1532,7 +1543,8 @@ items는 지문에서 가장 중요한 4~6개 핵심 문법 포인트를 뽑아 
 당신은 한국인 중학생에게 영어를 처음부터 한 단계씩 차근차근 가르치는 친절한 영어 선생님입니다.
 학습자가 직전 단계(Step ${currentLesson.step})를 마쳤습니다. 이제 바로 다음 계단인 Step ${nextStepNum}의 1분 분량 영어 지문과 문법 해설을 만들어 주세요.
 
-[모드]: ${isConv ? "일상회화 (화자 A와 B가 자연스럽게 주고받는 8문장 대화)" : "영어일기 (1인칭 시점의 자연스러운 하루 일기 8문장)"}
+[모드]: ${isConv ? "일상회화 (화자 A와 B가 자연스럽게 주고받는 8문장 대화)" : "영어일기 (1인칭 시점의 하루를 돌아보는 일기 8문장)"}
+${isConv ? "" : "[영어일기 시제 절대 원칙]: 일기는 하루를 마치고 오늘/어제 있었던 일을 돌아보며 기록하는 글이므로, 본문 문장들은 반드시 자연스러운 '과거시제(Past Tense: was/were, -ed, 불규칙 과거, 과거진행, 과거완료 등)'로 작성하세요! (단, 마지막 8번째 문장에서 내일 다짐이나 지금의 감사함을 표현할 때만 예외 허용)"}
 [목표 단계 및 난이도]: ${spec.level}
 [이번 단계 핵심 학습 목표]: ${spec.goal}
 [문법·어휘 작성 지침]: ${spec.guide}

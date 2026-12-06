@@ -2,16 +2,16 @@
 
 window.CURRICULUM_ROADMAP = {
   diary: [
-    { step: 1, level: "중학 1단계 (A1)", goal: "be동사(am/is/are)로 오늘 날씨와 기분 쓰기", guide: "한 문장 5~8단어, be동사(am, is, are)와 아주 쉬운 형용사(happy, warm, sunny, good)만 사용" },
-    { step: 2, level: "중학 2단계 (A1)", goal: "일반동사 현재형으로 매일의 하루 일과 쓰기", guide: "한 문장 6~10단어, 일반동사 현재형(wake up, eat, go, study, like)과 시간 표현(at 7, in the morning) 사용" },
-    { step: 3, level: "중학 3단계 (A1)", goal: "일반동사 과거형으로 어제 있었던 일 쓰기", guide: "한 문장 8~12단어, 자주 쓰는 과거동사(got up, ate, went, saw, played, had) 사용" },
-    { step: 4, level: "중학 4단계 (A1+)", goal: "조동사 can / want to / like to로 하고 싶은 일 쓰기", guide: "can, want to, like to, need to를 활용해 자신의 생각과 바람을 쉽게 표현" },
-    { step: 5, level: "중학 5단계 (A1+)", goal: "현재진행형(be -ing)과 미래(will / be going to)로 계획 쓰기", guide: "지금 하고 있는 일과 내일/주말 계획을 will과 be going to로 자연스럽게 작성" },
-    { step: 6, level: "초급 6단계 (A2)", goal: "접속사(because, when, so, before, after)로 문장 연결하기", guide: "두 개의 짧은 문장을 because, when, so 등으로 이어 자연스러운 일기 문장 구성" },
-    { step: 7, level: "초급 7단계 (A2)", goal: "비교급(-er than)과 동명사(-ing) 표현 익히기", guide: "earlier than, better than 같은 비교 표현과 instead of -ing, without -ing 활용" },
-    { step: 8, level: "초급 8단계 (A2+)", goal: "현재완료(have + p.p.)로 경험과 최근 변화 쓰기", guide: "I have tried, I have been, I have learned 등 현재완료 기본 패턴 적용" },
-    { step: 9, level: "중급 9단계 (B1)", goal: "관계대명사(which, who, that)로 자세하게 묘사하기", guide: "명사를 뒤에서 꾸며주는 관계대명사와 원어민 일상 구동사 2~3개 포함" },
-    { step: 10, level: "중급 10단계 (B1)", goal: "조동사 should / might / would로 생각과 다짐 쓰기", guide: "감정과 성찰이 담긴 자연스러운 성인·원어민 스타일 영어일기 작성" }
+    { step: 1, level: "중학 1단계 (A1)", goal: "be동사 과거형(was/were)으로 오늘 날씨와 기분 돌아보기", guide: "한 문장 5~8단어, 모든 문장을 be동사 과거형(was, were)으로 작성해 하루를 돌아보는 쉬운 첫 일기" },
+    { step: 2, level: "중학 2단계 (A1)", goal: "규칙 과거동사(-ed)로 오늘 내가 한 일 쓰기", guide: "한 문장 6~10단어, walked, cleaned, listened, talked, cooked, rested 등 -ed 규칙 과거동사 중심으로 작성" },
+    { step: 3, level: "중학 3단계 (A1)", goal: "필수 불규칙 과거동사(got, ate, went)로 하루 기록하기", guide: "한 문장 8~12단어, 자주 쓰는 불규칙 과거동사(got up, ate, went, rode, drank, came, felt) 사용" },
+    { step: 4, level: "중학 4단계 (A1+)", goal: "과거 부정문(didn't + 동사원형)과 wanted to 활용하기", guide: "오늘 하지 않은 일(didn't ~)과 하고 싶었던 일(wanted to, tried to)을 과거시제로 자연스럽게 작성" },
+    { step: 5, level: "중학 5단계 (A1+)", goal: "과거진행형(was/were -ing)으로 생생한 순간 묘사 + 내일 다짐(will)", guide: "오늘 인상 깊었던 순간을 과거진행형(was -ing)과 과거형으로 묘사하고, 마지막 1문장만 내일 다짐(will) 작성" },
+    { step: 6, level: "초급 6단계 (A2)", goal: "접속사(when, because, so, after)로 오늘 있었던 일 연결하기", guide: "과거시제 두 문장을 when, because, so, before, after로 매끄럽게 이어 자연스러운 일기 작성" },
+    { step: 7, level: "초급 7단계 (A2)", goal: "비교급(-er than)과 전치사 + -ing(instead of, without) 활용하기", guide: "과거시제를 기본으로 하되, 평소와 오늘을 비교하고 instead of -ing, without -ing로 표현력 넓히기" },
+    { step: 8, level: "초급 8단계 (A2+)", goal: "감각동사 과거형(felt, looked, sounded)과 감정 표현 익히기", guide: "오늘 보고 듣고 느낀 감정을 풍부한 과거시제 문장으로 생생하게 표현" },
+    { step: 9, level: "중급 9단계 (B1)", goal: "관계대명사(which, who, that)로 오늘 겪은 일 자세히 묘사하기", guide: "과거시제 서술 속에 관계대명사와 원어민 일상 구동사 과거형 2~3개 포함" },
+    { step: 10, level: "중급 10단계 (B1)", goal: "과거완료(had + p.p.)와 성찰 표현으로 깊이 있는 일기 쓰기", guide: "하루의 사건 순서(과거 + 대과거 had p.p.)와 배운 점을 원어민 스타일로 자연스럽게 서술" }
   ],
   conversation: [
     { step: 1, level: "중학 1단계 (A1)", goal: "be동사로 첫 인사와 자기소개 주고받기", guide: "한 문장 5~8단어, Hi, My name is, How are you, Nice to meet you 등 왕초보 기초 인사만 사용" },
@@ -33,38 +33,38 @@ window.INITIAL_LESSONS = {
       id: "diary-step-1",
       step: 1,
       level: "중학 1단계 (A1)",
-      goal: "be동사(am/is/are)로 오늘 날씨와 기분 쓰기",
-      title: "My Sunny Morning",
-      subtitle: "나의 화창한 아침 (첫 영어일기)",
+      goal: "be동사 과거형(was/were)으로 오늘 날씨와 기분 돌아보기",
+      title: "A Sunny Monday",
+      subtitle: "화창했던 월요일 하루 (첫 영어일기)",
       completed: false,
       bookmarked: false,
       sentences: [
-        { en: "Today is Monday.", ko: "오늘은 월요일이다." },
-        { en: "The morning sky is very blue.", ko: "아침 하늘이 아주 파랗다." },
-        { en: "The air is cool and fresh.", ko: "공기가 시원하고 상쾌하다." },
-        { en: "I am in my room now.", ko: "나는 지금 내 방에 있다." },
-        { en: "My desk is clean and neat.", ko: "내 책상은 깨끗하고 정돈되어 있다." },
-        { en: "My mom is in the kitchen.", ko: "엄마는 부엌에 계신다." },
-        { en: "Breakfast is warm and sweet.", ko: "아침 식사가 따뜻하고 달콤하다." },
-        { en: "I am ready for a good day!", ko: "나는 좋은 하루를 보낼 준비가 되었다!" }
+        { en: "Today was Monday.", ko: "오늘은 월요일이었다." },
+        { en: "The morning sky was very blue.", ko: "아침 하늘이 아주 파랬다." },
+        { en: "The air was cool and fresh.", ko: "공기가 시원하고 상쾌했다." },
+        { en: "My work was busy in the afternoon.", ko: "오후에는 내 일이 바빴다." },
+        { en: "Everyone around me was very kind.", ko: "내 주변 사람들은 모두 참 친절했다." },
+        { en: "Dinner with my family was warm and delicious.", ko: "가족과 함께한 저녁 식사는 따뜻하고 맛있었다." },
+        { en: "My parents were happy at the table.", ko: "부모님도 식탁에서 즐거워하셨다." },
+        { en: "I was really thankful for this peaceful day.", ko: "나는 이 평화로운 하루가 정말 감사했다." }
       ],
       grammar: {
-        overview: "영어의 가장 첫걸음인 be동사(am, is)를 사용해 '누구/무엇이 ~이다, ~에 있다'를 만드는 1단계 일기입니다. 모든 문장이 5~7단어로 아주 쉽습니다.",
+        overview: "일기는 하루를 마치고 돌아보며 쓰므로 '과거형'이 기본입니다! 1단계에서는 am/is의 과거형인 'was(~였다)'와 are의 과거형인 'were(~였다)'만 알면 완벽한 첫 일기를 쓸 수 있습니다.",
         items: [
           {
-            en: "I am ~ / Today is ~ / The sky is ~",
-            desc: "주어가 I(나)일 때는 'am', 주어가 하나(Today, The sky, My mom)일 때는 'is'를 씁니다. '~이다' 또는 '~에 있다'라는 뜻입니다.",
-            vocab: ["am (~이다/있다)", "is (~이다/있다)"]
+            en: "Today was ~ / The sky was ~ / I was ~",
+            desc: "주어가 나(I)이거나 하나(단수: Today, The sky, Dinner)일 때는 모두 'was(~였다/있었다)'를 씁니다.",
+            vocab: ["was (~였다/있었다)", "peaceful (평화로운)"]
           },
           {
-            en: "in my room / in the kitchen",
-            desc: "'~안에'라는 장소를 말할 때는 전치사 'in'을 붙입니다. 'be동사 + in + 장소'로 어디에 있는지 바로 말할 수 있어요.",
-            vocab: ["in my room (내 방에)", "neat (단정한)"]
+            en: "My parents were happy",
+            desc: "주어가 여러 명(복수: My parents, We, They)일 때는 'was' 대신 'were'를 씁니다.",
+            vocab: ["were (~였다/있었다)", "at the table (식탁에서)"]
           },
           {
-            en: "I am ready for a good day!",
-            desc: "'be ready for ~'는 '~할 준비가 되다'라는 뜻으로, 매일 아침 일기 끝에 쓰기 아주 좋은 표현입니다.",
-            vocab: ["be ready for (~할 준비가 되다)", "fresh (상쾌한)"]
+            en: "I was really thankful for ~",
+            desc: "'be thankful for ~'는 '~에 감사하다'라는 뜻으로, 영어일기 마지막 문장으로 가장 많이 쓰이는 만능 표현입니다.",
+            vocab: ["be thankful for (~에 감사하다)", "around me (내 주변의)"]
           }
         ]
       }
@@ -73,38 +73,33 @@ window.INITIAL_LESSONS = {
       id: "diary-step-2",
       step: 2,
       level: "중학 2단계 (A1)",
-      goal: "일반동사 현재형으로 매일의 하루 일과 쓰기",
-      title: "My Daily Routine",
-      subtitle: "매일 반복되는 나의 하루 일과",
+      goal: "규칙 과거동사(-ed)로 오늘 내가 한 일 쓰기",
+      title: "A Calm Evening",
+      subtitle: "차분하게 보낸 오늘 하루 (-ed 과거형)",
       completed: false,
       bookmarked: false,
       sentences: [
-        { en: "I wake up at seven every morning.", ko: "나는 매일 아침 7시에 일어난다." },
-        { en: "First, I wash my face and drink warm water.", ko: "먼저, 나는 세수를 하고 따뜻한 물을 마신다." },
-        { en: "Then I eat a simple breakfast at the table.", ko: "그런 다음 식탁에서 간단한 아침을 먹는다." },
-        { en: "I leave home at eight and walk to the bus stop.", ko: "나는 8시에 집을 나서서 버스 정류장까지 걷는다." },
-        { en: "On the bus, I listen to easy English stories.", ko: "버스 안에서 나는 쉬운 영어 이야기를 듣는다." },
-        { en: "After lunch, I take a short walk outside.", ko: "점심 식사 후에 나는 밖에서 짧은 산책을 한다." },
-        { en: "In the evening, I read a book and rest at home.", ko: "저녁에는 집에서 책을 읽고 휴식을 취한다." },
-        { en: "I go to bed at eleven and sleep very well.", ko: "나는 11시에 잠자리에 들고 아주 잘 잔다." }
+        { en: "I started my day with a warm smile.", ko: "나는 따뜻한 미소로 하루를 시작했다." },
+        { en: "In the morning, I walked to the station slowly.", ko: "아침에 나는 역까지 천천히 걸어갔다." },
+        { en: "At noon, I talked with my close friend.", ko: "정오에는 친한 친구와 이야기를 나누었다." },
+        { en: "We laughed a lot during lunch.", ko: "우리는 점심시간 동안 많이 웃었다." },
+        { en: "In the afternoon, I finished my work on time.", ko: "오후에 나는 제시간에 일을 마쳤다." },
+        { en: "After dinner, I cleaned my desk and washed my cup.", ko: "저녁 식사 후에 책상을 정리하고 내 컵을 씻었다." },
+        { en: "Then I listened to soft music for thirty minutes.", ko: "그런 다음 30분 동안 잔잔한 음악을 들었다." },
+        { en: "I rested well at home tonight.", ko: "오늘 밤 나는 집에서 푹 쉬었다." }
       ],
       grammar: {
-        overview: "2단계에서는 매일 하는 행동을 나타내는 '일반동사 현재형(wake up, wash, eat, walk, read)'과 시간 표현(at 7, in the evening)을 배웁니다.",
+        overview: "2단계에서는 오늘 내가 한 행동을 쓰는 가장 쉬운 방법인 '동사 + ed(규칙 과거형)'를 배웁니다. 동사 뒤에 -ed만 붙이면 모두 '~했다'가 됩니다!",
         items: [
           {
-            en: "I wake up / I wash / I eat / I walk",
-            desc: "매일 반복하는 습관은 '주어(I) + 동사원형'으로 씁니다. be동사(am)를 같이 쓰지 않도록 주의하세요! (I am wake up ❌ → I wake up ⭕)",
-            vocab: ["wake up (일어나다)", "every morning (매일 아침)"]
+            en: "started / walked / talked / laughed / finished",
+            desc: "일반동사 원형(start, walk, talk, laugh, finish) 뒤에 '-ed'만 붙이면 오늘 있었던 일을 바로 일기로 쓸 수 있습니다.",
+            vocab: ["on time (제시간에)", "during lunch (점심시간 동안)"]
           },
           {
-            en: "at seven / in the evening",
-            desc: "정확한 시각 앞에는 'at(at seven, at eleven)', 아침·오후·저녁 앞에는 'in(in the morning, in the evening)'을 씁니다.",
-            vocab: ["at seven (7시에)", "in the evening (저녁에)"]
-          },
-          {
-            en: "listen to ~ / take a short walk / go to bed",
-            desc: "영어에서 덩어리로 자주 쓰이는 기본 표현입니다. 'listen' 뒤에는 항상 'to'를 함께 씁니다.",
-            vocab: ["listen to (~을 듣다)", "go to bed (잠자리에 들다)"]
+            en: "cleaned / washed / listened / rested",
+            desc: "집에 돌아와 한 일(정리했다, 씻었다, 음악을 들었다, 쉬었다)도 모두 동사 뒤에 '-ed'만 붙이면 완성됩니다.",
+            vocab: ["listen to (~을 듣다)", "rest well (푹 쉬다)"]
           }
         ]
       }
