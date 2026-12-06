@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "joonoo_1min_english_v1";
+  const STORAGE_KEY = "joonoo_1min_english_v2_curriculum";
+  const LEGACY_STORAGE_KEY = "joonoo_1min_english_v1";
   const AUDIO_DB_NAME = "joonoo_1min_english_audio_cache";
   const AUDIO_STORE = "wav_blobs";
   const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -72,6 +73,7 @@
     completedBadge: $("completedBadge"),
     lessonTitle: $("lessonTitle"),
     lessonSubtitle: $("lessonSubtitle"),
+    lessonGoal: $("lessonGoal"),
     btnToggleKo: $("btnToggleKo"),
     btnToggleBookmark: $("btnToggleBookmark"),
     speakingStatus: $("speakingStatus"),
@@ -122,8 +124,23 @@
   // =========================================================
   function loadState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return JSON.parse(JSON.stringify(defaultState));
+      let raw = localStorage.getItem(STORAGE_KEY);
+      // v1에서 넘어온 사용자는 설정(음성/테마/API키)만 승계하고 새 Step 1 계단식 커리큘럼으로 시작
+      if (!raw) {
+        const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        const fresh = JSON.parse(JSON.stringify(defaultState));
+        if (legacyRaw) {
+          try {
+            const legacy = JSON.parse(legacyRaw);
+            if (legacy.theme) fresh.theme = legacy.theme;
+            if (legacy.hideHelp) fresh.hideHelp = legacy.hideHelp;
+            if (legacy.settings) {
+              fresh.settings = { ...fresh.settings, ...legacy.settings };
+            }
+          } catch (_) {}
+        }
+        return fresh;
+      }
       const parsed = JSON.parse(raw);
       const mergedSettings = { ...defaultState.settings, ...(parsed.settings || {}) };
       const validVoices = [
@@ -136,20 +153,18 @@
       if (!mergedSettings.ttsModel) {
         mergedSettings.ttsModel = DEFAULT_TTS_MODEL;
       }
-      const mergeDefaults = (savedArr, defArr) => {
-        if (!Array.isArray(savedArr) || !savedArr.length) return defArr;
-        const existingIds = new Set(savedArr.map((x) => x.id));
-        const missingFront = defArr.filter((x) => !existingIds.has(x.id) && x.step === 0);
-        return [...missingFront, ...savedArr];
-      };
       return {
         ...defaultState,
         ...parsed,
         currentIndex: { ...defaultState.currentIndex, ...(parsed.currentIndex || {}) },
         settings: mergedSettings,
         lessons: {
-          diary: mergeDefaults(parsed.lessons && parsed.lessons.diary, defaultState.lessons.diary),
-          conversation: mergeDefaults(parsed.lessons && parsed.lessons.conversation, defaultState.lessons.conversation)
+          diary: (parsed.lessons && parsed.lessons.diary && parsed.lessons.diary.length)
+            ? parsed.lessons.diary
+            : defaultState.lessons.diary,
+          conversation: (parsed.lessons && parsed.lessons.conversation && parsed.lessons.conversation.length)
+            ? parsed.lessons.conversation
+            : defaultState.lessons.conversation
         }
       };
     } catch (e) {
@@ -314,6 +329,10 @@
     els.lessonTitle.textContent = lesson.title;
     const words = countWords(lesson.sentences);
     els.lessonSubtitle.textContent = `${lesson.subtitle || ""} · 약 1분 (${words}단어)`;
+    if (els.lessonGoal) {
+      els.lessonGoal.textContent = lesson.goal ? `🎯 학습 목표: ${lesson.goal}` : "";
+      els.lessonGoal.classList.toggle("hidden", !lesson.goal);
+    }
 
     els.btnPrevStep.disabled = idx <= 0;
     els.btnNextStep.disabled = idx >= list.length - 1;
@@ -1118,16 +1137,58 @@ items는 지문에서 가장 중요한 4~6개 핵심 문법 포인트를 뽑아 
     }
   }
 
-  function getTargetLevel(nextStepNum) {
+  function getCurriculumSpec(mode, nextStepNum) {
     const pref = state.settings.difficulty || "auto";
-    if (pref === "A1") return "중학 기초 A1";
-    if (pref === "A2") return "초급 A2";
-    if (pref === "B1") return "중급 B1";
-    if (pref === "B2") return "중상급 B2";
-    if (nextStepNum <= 2) return "중학 기초 A1";
-    if (nextStepNum <= 4) return "초급 A2";
-    if (nextStepNum <= 8) return "중급 B1";
-    return "중상급 B2";
+    const roadmap = (window.CURRICULUM_ROADMAP && window.CURRICULUM_ROADMAP[mode]) || [];
+    const matched = roadmap.find((r) => r.step === nextStepNum);
+
+    if (pref === "auto") {
+      if (matched) {
+        return {
+          level: matched.level,
+          goal: matched.goal,
+          guide: matched.guide,
+          wordRange: nextStepNum <= 3 ? "60~95단어" : nextStepNum <= 5 ? "95~120단어" : "120~145단어"
+        };
+      }
+      return {
+        level: nextStepNum <= 14 ? `중급 ${nextStepNum}단계 (B1+)` : `중상급 ${nextStepNum}단계 (B2)`,
+        goal: "이전 단계 문법을 복습하며 원어민 실전 표현·구동사 2개 확장하기",
+        guide: "이전 단계보다 어휘와 문장 연결을 한 계단 자연스럽게 높이고, 실생활에 바로 쓰는 원어민 구동사 2개를 녹여내기",
+        wordRange: "130~150단어"
+      };
+    }
+
+    if (pref === "A1") {
+      return {
+        level: `중학 기초 A1 (Step ${nextStepNum})`,
+        goal: "중학교 1~2학년 필수 기초 문법과 짧은 문장 익히기",
+        guide: "한국 중학교 1~2학년 수준의 아주 쉬운 기초 영단어와 짧은 단문(한 문장 6~10단어), be동사·일반동사 현재/과거·can·like to만 사용",
+        wordRange: "70~100단어"
+      };
+    }
+    if (pref === "A2") {
+      return {
+        level: `초급 A2 (Step ${nextStepNum})`,
+        goal: "접속사와 비교 표현으로 자연스러운 일상 문장 만들기",
+        guide: "초급 일상 영단어와 접속사(because, when, so), 비교급, 기본 구동사를 쉽게 활용",
+        wordRange: "105~130단어"
+      };
+    }
+    if (pref === "B1") {
+      return {
+        level: `중급 B1 (Step ${nextStepNum})`,
+        goal: "자연스러운 원어민 일상 영어와 관용 표현 익히기",
+        guide: "자연스러운 복문, 현재완료, 관계대명사, 원어민 일상 구동사 활용",
+        wordRange: "125~145단어"
+      };
+    }
+    return {
+      level: `중상급 B2 (Step ${nextStepNum})`,
+      goal: "풍부한 어휘와 세련된 원어민 표현력 키우기",
+      guide: "풍부한 어휘, 가정법·뉘앙스 표현, 자연스러운 팟캐스트/대화체 사용",
+      wordRange: "135~155단어"
+    };
   }
 
   async function completeAndGenerateNextStep() {
@@ -1135,45 +1196,44 @@ items는 지문에서 가장 중요한 4~6개 핵심 문법 포인트를 뽑아 
     const list = getCurrentLessons();
     const maxStep = list.reduce((m, x) => Math.max(m, Number(x.step) || 0), 0);
     const nextStepNum = maxStep + 1;
-    const targetLevel = getTargetLevel(nextStepNum);
+    const spec = getCurriculumSpec(state.mode, nextStepNum);
     const customTopic = (els.nextTopicInput.value || "").trim();
-    const prevTitles = list.slice(-10).map((l) => l.title).join(", ");
+    const prevTitles = list.slice(-10).map((l) => `Step ${l.step}: ${l.title} (${l.goal || l.level})`).join(" / ");
     const isConv = state.mode === "conversation";
-    const levelGuide = targetLevel.includes("A1")
-      ? "한국 중학교 1~2학년 수준의 아주 쉬운 기초 영단어와 짧은 단문(한 문장 8~12단어) 위주, be동사·일반동사 현재/과거·can·like to 등 기초 문법만 사용"
-      : "실생활에서 바로 쓰이는 자연스러운 원어민 표현 사용";
 
     const prompt = `
-당신은 한국인 학습자를 위한 실용 영어 학습 콘텐츠 작가입니다.
-다음 단계(Step ${nextStepNum})의 1분 분량 영어 학습 지문과 문법 해설을 새로 생성해 주세요.
+당신은 한국인 중학생에게 영어를 처음부터 한 단계씩 차근차근 가르치는 친절한 영어 선생님입니다.
+학습자가 직전 단계(Step ${currentLesson.step})를 마쳤습니다. 이제 바로 다음 계단인 Step ${nextStepNum}의 1분 분량 영어 지문과 문법 해설을 만들어 주세요.
 
 [모드]: ${isConv ? "일상회화 (화자 A와 B가 자연스럽게 주고받는 8문장 대화)" : "영어일기 (1인칭 시점의 자연스러운 하루 일기 8문장)"}
-[목표 난이도]: ${targetLevel}
-[난이도 세부 지침]: ${levelGuide}
-[분량 조건]: 전체 약 ${targetLevel.includes("A1") ? "85~110단어" : "125~145단어"} (천천히 읽었을 때 약 1분 분량), 정확히 8문장
-[기존 학습 주제 (중복 금지)]: ${prevTitles}
-[사용자 요청 주제]: ${customTopic || "없음 (일상생활에서 바로 써먹기 좋은 신선한 주제를 직접 선정)"}
+[목표 단계 및 난이도]: ${spec.level}
+[이번 단계 핵심 학습 목표]: ${spec.goal}
+[문법·어휘 작성 지침]: ${spec.guide}
+[분량 조건]: 전체 약 ${spec.wordRange} (천천히 읽었을 때 약 1분 분량), 정확히 8문장
+[이미 학습한 이전 단계들 (주제 중복 금지, 배운 문법은 자연스럽게 복습)]: ${prevTitles}
+[사용자 요청 주제]: ${customTopic || "없음 (이번 단계 문법 목표를 연습하기 가장 좋은 친근한 일상 주제를 직접 선정)"}
 
 반드시 아래 JSON 형식으로만 응답하세요:
 {
   "title": "영어 제목 (간결하게)",
-  "subtitle": "한국어 부제목 (15자 이내)",
-  "level": "${targetLevel}",
+  "subtitle": "한국어 부제목 (18자 이내)",
+  "level": "${spec.level}",
+  "goal": "${spec.goal}",
   "sentences": [
     ${isConv ? '{"speaker": "A", "en": "영어 문장", "ko": "자연스러운 한국어 해석"}' : '{"en": "영어 문장", "ko": "자연스러운 한국어 해석"}'}
   ],
   "grammar": {
-    "overview": "이 지문에서 꼭 익혀야 할 핵심 문법 2문장 요약 (한국어)",
+    "overview": "선생님이 중학생에게 말해주듯 친절하게 이번 단계 핵심 문법을 2문장으로 설명 (한국어)",
     "items": [
       {
         "en": "지문 속 핵심 구절",
-        "desc": "문법·시제·표현 설명 (한국어 2문장)",
+        "desc": "어려운 문법 용어를 줄이고 초보자도 바로 이해할 수 있게 한국어로 2문장 설명",
         "vocab": ["표현1 (뜻)", "표현2 (뜻)"]
       }
     ]
   }
 }
-grammar.items는 4~5개로 작성하세요.
+grammar.items는 3~5개로 작성하세요.
 `.trim();
 
     els.btnCompleteAndGenerate.disabled = true;
@@ -1190,7 +1250,8 @@ grammar.items는 4~5개로 작성하세요.
       const newLesson = {
         id: `${state.mode}-${Date.now()}`,
         step: nextStepNum,
-        level: result.level || targetLevel,
+        level: result.level || spec.level,
+        goal: result.goal || spec.goal,
         title: result.title || `Step ${nextStepNum} Practice`,
         subtitle: result.subtitle || "새로 생성된 1분 지문",
         completed: false,
@@ -1206,7 +1267,7 @@ grammar.items는 4~5개로 작성하세요.
       saveState();
       renderAll();
       window.scrollTo({ top: 0, behavior: "smooth" });
-      showToast(`🎉 Step ${nextStepNum} 새 지문이 생성되었습니다!`);
+      showToast(`🎉 Step ${nextStepNum} (${newLesson.level}) 생성 완료!`);
     } catch (err) {
       showToast(`⚠️ ${err.message}`, 4000);
     } finally {

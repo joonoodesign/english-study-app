@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -73,8 +73,9 @@
               <span id="levelBadge" class="pill pill-level">초급 A2</span>
               <span id="completedBadge" class="pill pill-done hidden">✓ 학습완료</span>
             </div>
-            <h2 id="lessonTitle" class="lesson-title">A Quiet Morning Coffee</h2>
-            <p id="lessonSubtitle" class="lesson-subtitle">조용한 아침 커피 한 잔 · 약 1분 (130단어)</p>
+            <h2 id="lessonTitle" class="lesson-title">My Sunny Morning</h2>
+            <p id="lessonSubtitle" class="lesson-subtitle">나의 화창한 아침 · 약 1분</p>
+            <p id="lessonGoal" class="lesson-goal">🎯 학습 목표: be동사(am/is/are)로 오늘 날씨와 기분 쓰기</p>
           </div>
           <button id="btnNextStep" class="step-arrow" aria-label="다음 단계">▶</button>
         </div>
@@ -132,11 +133,11 @@
         </div>
         <div class="next-topic-row">
           <select id="selectQuickDifficulty" class="text-input" style="margin-bottom:8px;">
-            <option value="auto">난이도: 자동 점진 상승 (중학A1 → 초급A2 → 중급B1)</option>
-            <option value="A1">난이도: 중학 기초 A1 (중학교 수준 · 아주 쉬움)</option>
-            <option value="A2">난이도: 초급 A2 (쉽고 짧은 일상 문장)</option>
-            <option value="B1">난이도: 중급 B1 (자연스러운 일상 영어)</option>
-            <option value="B2">난이도: 중상급 B2 (풍부한 어휘와 관용표현)</option>
+            <option value="auto">커리큘럼: 자동 한 단계씩 상승 (중학 1단계 → 초급 → 중급 추천)</option>
+            <option value="A1">고정 난이도: 중학 기초 A1 (아주 쉬운 짧은 문장)</option>
+            <option value="A2">고정 난이도: 초급 A2 (일상 연결 문장)</option>
+            <option value="B1">고정 난이도: 중급 B1 (자연스러운 원어민 표현)</option>
+            <option value="B2">고정 난이도: 중상급 B2 (풍부한 어휘와 관용표현)</option>
           </select>
           <input type="text" id="nextTopicInput" class="text-input" placeholder="원하는 주제 입력 (비워두면 AI가 새 주제 자동 추천)" />
         </div>
@@ -377,7 +378,7 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="data.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
