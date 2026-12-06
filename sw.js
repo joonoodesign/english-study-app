@@ -1,10 +1,10 @@
-const CACHE_NAME = "1min-english-v4";
+const CACHE_NAME = "1min-english-v5";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css",
-  "./data.js",
-  "./app.js",
+  "./style.css?v=5",
+  "./data.js?v=5",
+  "./app.js?v=5",
   "./manifest.json",
   "./icon.svg",
   "./icon-192.png",
@@ -25,21 +25,24 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+// Network-First: 온라인이면 항상 최신 버전 즉시 반영, 오프라인일 때만 캐시 사용
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
-  if (e.request.url.includes("generativelanguage.googleapis.com")) return;
+  if (
+    e.request.url.includes("generativelanguage.googleapis.com") ||
+    e.request.url.includes("script.google.com")
+  ) {
+    return;
+  }
   e.respondWith(
-    caches.match(e.request).then((cached) => {
-      const networkFetch = fetch(e.request)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(e.request, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+    fetch(e.request)
+      .then((res) => {
+        if (res && res.status === 200) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(e.request, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(e.request))
   );
 });

@@ -124,7 +124,11 @@
       if (!raw) return JSON.parse(JSON.stringify(defaultState));
       const parsed = JSON.parse(raw);
       const mergedSettings = { ...defaultState.settings, ...(parsed.settings || {}) };
-      if (!mergedSettings.voiceName || mergedSettings.voiceName === "auto") {
+      const validVoices = [
+        "gemini:Zephyr", "gemini:Sulafat", "gemini:Aoede", "gemini:Kore",
+        "gemini:Puck", "gemini:Fenrir", "gemini:Charon", "device:auto"
+      ];
+      if (!validVoices.includes(mergedSettings.voiceName)) {
         mergedSettings.voiceName = "gemini:Zephyr";
       }
       if (!mergedSettings.ttsModel) {
@@ -1435,6 +1439,13 @@ grammar.items는 4~5개로 작성하세요.
     els.selectVoice.addEventListener("change", () => {
       state.settings.voiceName = els.selectVoice.value;
       saveState();
+      const label = els.selectVoice.options[els.selectVoice.selectedIndex]?.text || state.settings.voiceName;
+      showToast(`🎙️ 음성 변경: ${label}`);
+      if (audioState.isPlaying) {
+        const wasLoop = audioState.isLooping;
+        stopAudio(true);
+        startPlayback(wasLoop);
+      }
     });
 
     els.selectPause.addEventListener("change", () => {
