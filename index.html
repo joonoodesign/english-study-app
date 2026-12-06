@@ -7,12 +7,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1분 영어" />
+  <meta name="app-version" content="v16 LIVE_V16_OK chirp3-hd-fast-tts" />
   <meta name="description" content="한국어로 말하면 즉시 3단 영어 번역 &amp; 내 말 패턴 자동 누적, 영어일기·일상회화 1시간 연속재생 영어학습 앱" />
   <title>1분 영어 · Daily English Studio</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=16" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -89,7 +90,7 @@
         <div class="dna-card speak-capture-card">
           <div class="speak-hero-head">
             <div>
-              <span class="pill pill-primary">v15 실시간 말버릇 코치</span>
+              <span class="pill pill-primary">v16 실시간 말버릇 코치</span>
               <h2 class="dna-card-title">🎤 지금 하고 싶은 한국어를 말해보세요</h2>
               <p class="dna-card-sub">쉬운 기본 · 원어민 실전 · 고급 어휘 3단계로 즉시 번역하고 나의 영어 패턴 DNA에 자동 적립합니다.</p>
             </div>
@@ -461,13 +462,12 @@
           <label for="selectModel"><strong>Gemini 문법/지문 생성 모델</strong></label>
           <select id="selectModel" class="text-input">
             <option value="gemini-2.5-flash">gemini-2.5-flash (추천 · 빠르고 정확)</option>
-            <option value="gemini-2.0-flash">gemini-2.0-flash (안정형)</option>
             <option value="gemini-2.5-pro">gemini-2.5-pro (심화 문법 분석)</option>
           </select>
         </div>
 
         <div class="form-group">
-          <label for="selectTtsModel"><strong>제미나이 사람 보이스(TTS) 품질</strong></label>
+          <label for="selectTtsModel"><strong>보조(폴백) 제미나이 TTS 모델</strong> · 1순위는 Chirp 3 HD 초고속 원어민 음성</label>
           <select id="selectTtsModel" class="text-input">
             <option value="gemini-2.5-flash-preview-tts">Gemini 2.5 Flash TTS (추천 · 빠르고 매우 자연스러움)</option>
             <option value="gemini-2.5-pro-preview-tts">Gemini 2.5 Pro TTS (최고급 · 실제 사람 대화 억양)</option>
@@ -590,8 +590,8 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=15"></script>
-  <script src="speech-dna.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="data.js?v=16"></script>
+  <script src="speech-dna.js?v=16"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

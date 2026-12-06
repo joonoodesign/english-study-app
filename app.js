@@ -213,6 +213,9 @@
       if (!mergedSettings.ttsModel) {
         mergedSettings.ttsModel = DEFAULT_TTS_MODEL;
       }
+      if (!["gemini-2.5-flash", "gemini-2.5-pro"].includes(mergedSettings.model)) {
+        mergedSettings.model = "gemini-2.5-flash"; // 지원 종료 모델(2.0/1.5) 자동 교체
+      }
       const resolvedMode = VALID_MODES.includes(parsed.mode) ? parsed.mode : "speak";
       const resolvedLastStudy =
         parsed.lastStudyMode === "conversation" || parsed.mode === "conversation"
@@ -506,9 +509,7 @@
     }
 
     updateAudioButtonsUI();
-    if (onStudy || onPatterns) {
-      schedulePrefetchCurrentLesson();
-    }
+    schedulePrefetchCurrentLesson();
   }
 
   function renderStudyView() {
@@ -874,6 +875,7 @@
     try {
       const result = await window.SpeechDNA.translateAndRecord(koText, callGeminiJson);
       lastTranslatedResult = result;
+      prefetchTranslatedEntry(result.entry); // [🔊 듣기] 누르기 전에 미리 합성 시작
       updateHeaderBadges();
       renderSpeakView();
       if (result.isDuplicate) {
@@ -1449,16 +1451,17 @@ ${userText}
     if (!res.ok || data.error) {
       const msg = (data.error && data.error.message) || `HTTP ${res.status}`;
       const err = new Error(msg);
-      err.status = res.status;
+      // Apps Script 중계기는 오류도 HTTP 200으로 감싸므로 error.code를 우선 사용
+      err.status = Number(data.error && data.error.code) || res.status;
       throw err;
     }
     return data;
   }
 
   async function requestGeminiTtsApi(promptText, speechConfig) {
+    // v16: pro-preview-tts 이중 재시도(+38초) 차단 — 선택 모델 1회 (+ pro 선택 시에만 flash 1회)
     const primaryTts = state.settings.ttsModel || DEFAULT_TTS_MODEL;
-    const candidates = [primaryTts, "gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
-      .filter((v, i, a) => a.indexOf(v) === i);
+    const candidates = [primaryTts, DEFAULT_TTS_MODEL].filter((v, i, a) => a.indexOf(v) === i);
 
     let lastErr = null;
     for (const model of candidates) {
@@ -1498,78 +1501,207 @@ ${userText}
     "conv-step-1", "conv-step-2", "conv-step-3"
   ]);
 
-  const inFlightChunkRequests = new Map();
+  // =========================================================
+  // 5-B. v16 통합 문장 TTS 캐시 (Chirp 3 HD 1순위 → Gemini TTS 폴백)
+  //  - 캐시 키 = 보이스 + 문장 내용 해시 → 번역·기록장·내 패턴·일기·회화 전 탭 공유
+  //  - singleflight: 같은 문장 동시 요청은 1회만 합성
+  // =========================================================
+  const TTS_CACHE_PREFIX = "tts:v16:";
+  const CHIRP_BATCH_MAX = 12;
+  const SENTENCE_GAP_MS = 250;
+  const ttsInFlight = new Map(); // cacheKey -> Promise<Blob>
+  let chirpBlockedUntil = 0;
 
-  function buildLessonChunks(lesson) {
-    const chunks = [];
-    const sents = lesson.sentences || [];
-    for (let i = 0; i < sents.length; i += 2) {
-      chunks.push({
-        chunkIdx: chunks.length,
-        startSentence: i,
-        sentences: sents.slice(i, i + 2)
-      });
-    }
-    return chunks;
+  function normalizeTtsText(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
   }
 
-  async function fetchChunkTtsBlob(lesson, chunk, voiceName) {
-    if (!hasGeminiAccess()) throw new Error("NO_API_KEY");
-    const ttsModel = state.settings.ttsModel || DEFAULT_TTS_MODEL;
-    const isConv = chunk.sentences.some((s) => s.speaker);
-    const cacheKey = `${lesson.id}_c${chunk.chunkIdx}_${ttsModel}_${voiceName}_${isConv ? "conv2" : "mono"}_v11`;
+  function ttsCacheKey(voice, text) {
+    return `${TTS_CACHE_PREFIX}${voice}:${hashShort(text)}${text.length.toString(36)}`;
+  }
 
-    const cached = await getCachedAudioBlob(cacheKey);
-    if (cached) return cached;
+  function getSentenceVoice(sentence, baseVoice) {
+    return sentence && sentence.speaker === "B" ? getCompanionVoice(baseVoice) : baseVoice;
+  }
 
-    if (inFlightChunkRequests.has(cacheKey)) {
-      return inFlightChunkRequests.get(cacheKey);
+  function isChirpAvailable() {
+    return Date.now() >= chirpBlockedUntil;
+  }
+
+  async function requestChirpBatch(items) {
+    const res = await fetch(DEFAULT_PROXY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      redirect: "follow",
+      body: JSON.stringify({
+        action: "chirp_batch_tts",
+        sentences: items.map((it) => ({ en: it.text, voice: it.voice }))
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!data.ok || !Array.isArray(data.clips) || data.clips.length !== items.length) {
+      const err = new Error((data.error && data.error.message) || "Chirp3 HD 합성 실패");
+      err.status = Number(data.status || (data.error && data.error.code) || (res.ok ? 0 : res.status)) || 0;
+      throw err;
+    }
+    const mime = data.mimeType || "audio/mpeg";
+    return data.clips.map((b64) => new Blob([base64ToUint8Array(b64)], { type: mime }));
+  }
+
+  function synthGeminiSingle(text, voice) {
+    const promptText = `Read this English sentence naturally and warmly, like a real native speaker talking to a friend:\n\n${text}`;
+    return requestGeminiTtsApi(promptText, { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } });
+  }
+
+  // 캐시 미스 문장들 합성 → 문장별 Promise<Blob> (Chirp 일괄 1회, 실패 시 문장별 Gemini 폴백)
+  function startSynthesis(items, allowFallback) {
+    let chirpPromise;
+    if (isChirpAvailable()) {
+      const batches = [];
+      for (let i = 0; i < items.length; i += CHIRP_BATCH_MAX) {
+        batches.push(requestChirpBatch(items.slice(i, i + CHIRP_BATCH_MAX)));
+      }
+      chirpPromise = Promise.all(batches).then((arrs) => [].concat(...arrs));
+    } else {
+      chirpPromise = Promise.reject(Object.assign(new Error("Chirp 일시 비활성"), { status: -1 }));
+    }
+    chirpPromise.catch((err) => {
+      // 인증/설정 오류(4xx)면 10분간 Chirp 시도 생략 → 매번 1.5초 낭비 방지
+      if (err && err.status >= 400 && err.status < 500) {
+        chirpBlockedUntil = Date.now() + 10 * 60 * 1000;
+      }
+    });
+
+    return items.map((it, i) =>
+      chirpPromise
+        .then((blobs) => blobs[i], () => {
+          if (!allowFallback) {
+            throw Object.assign(new Error("Chirp 미사용 (프리페치 폴백 생략)"), { noFallback: true });
+          }
+          return synthGeminiSingle(it.text, it.voice);
+        })
+        .then(async (blob) => {
+          await putCachedAudioBlob(it.key, blob);
+          return blob;
+        })
+    );
+  }
+
+  // items: [{ text, voice }] → 순서대로 Promise<Blob>[] (캐시 히트·진행중 요청 재사용)
+  async function ensureTtsClips(rawItems, opts = {}) {
+    const allowFallback = opts.allowFallback !== false;
+    const items = rawItems.map((it) => {
+      const text = normalizeTtsText(it.text);
+      return { text, voice: it.voice, key: ttsCacheKey(it.voice, text) };
+    });
+    const result = new Array(items.length);
+    const missing = [];
+
+    await Promise.all(items.map(async (it, i) => {
+      if (!it.text) {
+        result[i] = Promise.reject(new Error("빈 문장"));
+        return;
+      }
+      if (ttsInFlight.has(it.key)) {
+        result[i] = ttsInFlight.get(it.key);
+        return;
+      }
+      const cached = await getCachedAudioBlob(it.key);
+      if (cached) {
+        result[i] = Promise.resolve(cached);
+        return;
+      }
+      if (ttsInFlight.has(it.key)) {
+        result[i] = ttsInFlight.get(it.key);
+        return;
+      }
+      let resolveFn;
+      let rejectFn;
+      const p = new Promise((res, rej) => { resolveFn = res; rejectFn = rej; });
+      ttsInFlight.set(it.key, p);
+      result[i] = p;
+      missing.push({ it, resolveFn, rejectFn, p });
+    }));
+
+    if (missing.length) {
+      const promises = startSynthesis(missing.map((m) => m.it), allowFallback);
+      promises.forEach((sp, j) => {
+        const m = missing[j];
+        const cleanup = () => {
+          if (ttsInFlight.get(m.it.key) === m.p) ttsInFlight.delete(m.it.key);
+        };
+        sp.then((blob) => { cleanup(); m.resolveFn(blob); }, (err) => { cleanup(); m.rejectFn(err); });
+      });
     }
 
-    const reqPromise = (async () => {
-      let promptText = "";
-      let speechConfig = {};
+    result.forEach((p) => p.catch(() => {}));
+    return result;
+  }
 
-      if (isConv) {
-        const speakers = [...new Set(chunk.sentences.map((s) => s.speaker || "A"))];
-        if (speakers.length >= 2) {
-          const voiceA = voiceName;
-          const voiceB = getCompanionVoice(voiceName);
-          const lines = chunk.sentences
-            .map((s) => `${s.speaker === "B" ? "Speaker2" : "Speaker1"}: ${s.en}`)
-            .join("\n");
-          promptText = `Speak naturally like two friendly native speakers chatting:\n${lines}`;
-          speechConfig = {
-            multiSpeakerVoiceConfig: {
-              speakerVoiceConfigs: [
-                { speaker: "Speaker1", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } } },
-                { speaker: "Speaker2", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } } }
-              ]
-            }
-          };
-        } else {
-          const onlySpeaker = speakers[0];
-          const chosenVoice = onlySpeaker === "B" ? getCompanionVoice(voiceName) : voiceName;
-          const lines = chunk.sentences.map((s) => s.en).join(" ");
-          promptText = `Speak warmly and naturally like a native speaker in everyday conversation:\n${lines}`;
-          speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName: chosenVoice } } };
-        }
-      } else {
-        const lines = chunk.sentences.map((s) => s.en).join(" ");
-        promptText = `Read warmly and naturally like a native speaker talking to a friend:\n${lines}`;
-        speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName } } };
-      }
-
-      const blob = await requestGeminiTtsApi(promptText, speechConfig);
-      await putCachedAudioBlob(cacheKey, blob);
-      return blob;
-    })();
-
-    inFlightChunkRequests.set(cacheKey, reqPromise);
+  // 사용자 클릭용: 프리페치(폴백 생략) 진행분에 합류했다가 실패하면 폴백 허용으로 1회 재시도
+  async function getTtsClip(text, voice) {
     try {
-      return await reqPromise;
-    } finally {
-      inFlightChunkRequests.delete(cacheKey);
+      const [p] = await ensureTtsClips([{ text, voice }]);
+      return await p;
+    } catch (err) {
+      if (!err || !err.noFallback) throw err;
+      const [p2] = await ensureTtsClips([{ text, voice }]);
+      return p2;
+    }
+  }
+
+  function prefetchTexts(texts, voice, opts) {
+    const uniq = [...new Set(texts.map(normalizeTtsText).filter(Boolean))];
+    if (!uniq.length) return;
+    ensureTtsClips(uniq.map((text) => ({ text, voice })), opts).catch(() => {});
+  }
+
+  function lessonTtsItems(lesson, baseVoice) {
+    return (lesson.sentences || []).map((s) => ({ text: s.en, voice: getSentenceVoice(s, baseVoice) }));
+  }
+
+  // 첫 문장은 단독 요청(TTFA 최소화), 나머지는 1회 일괄 요청 — 병렬
+  function prefetchLessonClips(lesson, baseVoice) {
+    const items = lessonTtsItems(lesson, baseVoice);
+    if (!items.length) return;
+    ensureTtsClips(items.slice(0, 1)).catch(() => {});
+    if (items.length > 1) ensureTtsClips(items.slice(1)).catch(() => {});
+  }
+
+  function prefetchTranslatedEntry(entry) {
+    const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
+    if (!entry || !voiceSetting.startsWith("gemini:")) return;
+    const voice = voiceSetting.split(":")[1] || "Zephyr";
+    prefetchTexts([entry.naturalEn], voice);
+    // 1·3단계는 Chirp 가능할 때만 (느린 Gemini 폴백 시 추가 비용 방지)
+    prefetchTexts([entry.basicEn, entry.advancedEn], voice, { allowFallback: false });
+  }
+
+  function prefetchSpeakTabClips(voice) {
+    if (!window.SpeechDNA) return;
+    const entry = lastTranslatedResult && lastTranslatedResult.entry;
+    if (entry) prefetchTexts([entry.naturalEn, entry.basicEn, entry.advancedEn], voice);
+    if (!isChirpAvailable()) return;
+    const todayItems = window.SpeechDNA.getTodayEntries();
+    const list = todayItems.length ? todayItems : window.SpeechDNA.getAllEntries().slice(0, 8);
+    prefetchTexts(list.slice(0, 8).map((e) => e.naturalEn), voice, { allowFallback: false });
+  }
+
+  function prefetchPatternExtras(voice) {
+    if (!window.SpeechDNA || !isChirpAvailable()) return;
+    const tier = state.dnaPlayTier || "natural";
+    const texts = window.SpeechDNA.getTopSentences(10).map((it) =>
+      tier === "basic" ? it.basicEn : tier === "advanced" ? it.advancedEn : it.naturalEn
+    );
+    window.SpeechDNA.getTopPatterns(8).forEach((p) => texts.push(p.sampleNaturalEn));
+    prefetchTexts(texts, voice, { allowFallback: false });
+  }
+
+  function runWhenIdle(fn) {
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(fn, { timeout: 1500 });
+    } else {
+      setTimeout(fn, 0);
     }
   }
 
@@ -1578,54 +1710,141 @@ ${userText}
     clearTimeout(prefetchTimer);
     const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
     if (!voiceSetting.startsWith("gemini:") || !hasGeminiAccess()) return;
-    if (state.mode === "speak") return;
+    const voiceName = voiceSetting.split(":")[1] || "Zephyr";
 
-    prefetchTimer = setTimeout(async () => {
-      const lesson = getPlaybackLesson();
-      const voiceName = voiceSetting.split(":")[1] || "Zephyr";
-      if (BUNDLED_AUDIO_IDS.has(lesson.id) && voiceName === "Zephyr") return;
-
-      const chunks = buildLessonChunks(lesson);
-      if (!chunks.length) return;
-      try {
-        await fetchChunkTtsBlob(lesson, chunks[0], voiceName);
-        for (let i = 1; i < chunks.length; i++) {
-          if (getPlaybackLesson().id !== lesson.id) break;
-          await fetchChunkTtsBlob(lesson, chunks[i], voiceName);
+    prefetchTimer = setTimeout(() => {
+      runWhenIdle(() => {
+        if (state.mode === "speak") {
+          prefetchSpeakTabClips(voiceName);
+          return;
         }
-      } catch (_) {}
+        const lesson = getPlaybackLesson();
+        if (canUseBundled(lesson, voiceName)) {
+          loadBundledWav(lesson.id).catch(() => {});
+        } else {
+          prefetchLessonClips(lesson, voiceName);
+        }
+        if (state.mode === "patterns") prefetchPatternExtras(voiceName);
+      });
     }, 300);
   }
 
-  async function fetchSingleSentenceGeminiBlob(lesson, idx, voiceName) {
-    if (!hasGeminiAccess()) throw new Error("NO_API_KEY");
-    const sentence = lesson.sentences[idx];
-    const actualVoice = sentence.speaker === "B" ? getCompanionVoice(voiceName) : voiceName;
-    const ttsModel = state.settings.ttsModel || DEFAULT_TTS_MODEL;
-    const cacheKey = `${lesson.id}_s${idx}_${ttsModel}_${actualVoice}_v4`;
+  // =========================================================
+  // 5-C. Step 1~3 내장 WAV: 문장 경계(BUNDLED_AUDIO_MARKS)로 PCM 바이트만 잘라 즉시 재생 (API 0회)
+  // =========================================================
+  const bundledWavCache = new Map(); // lessonId -> Promise<{ sampleRate, channels, blockAlign, pcm, duration, fullBlob }>
 
-    const cached = await getCachedAudioBlob(cacheKey);
-    if (cached) return cached;
-
-    const promptText = `Speak this single English sentence naturally, warmly, and conversationally like a real native speaker talking to a friend:\n\n${sentence.en}`;
-    const speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName: actualVoice } } };
-    const blob = await requestGeminiTtsApi(promptText, speechConfig);
-    await putCachedAudioBlob(cacheKey, blob);
-    return blob;
+  function canUseBundled(lesson, voiceName) {
+    return !!lesson && BUNDLED_AUDIO_IDS.has(lesson.id) && voiceName === "Zephyr";
   }
 
-  async function fetchArbitraryEnglishBlob(enText, voiceName) {
-    if (!hasGeminiAccess()) throw new Error("NO_API_KEY");
-    const ttsModel = state.settings.ttsModel || DEFAULT_TTS_MODEL;
-    const cacheKey = `utter_tts_${hashShort(enText)}_${ttsModel}_${voiceName}_v1`;
-    const cached = await getCachedAudioBlob(cacheKey);
-    if (cached) return cached;
+  function parseWav16(buf) {
+    const view = new DataView(buf);
+    let off = 12;
+    let fmt = null;
+    let pcm = null;
+    while (off + 8 <= buf.byteLength) {
+      const id = String.fromCharCode(
+        view.getUint8(off), view.getUint8(off + 1), view.getUint8(off + 2), view.getUint8(off + 3)
+      );
+      const size = view.getUint32(off + 4, true);
+      if (id === "fmt ") {
+        fmt = {
+          channels: view.getUint16(off + 10, true),
+          sampleRate: view.getUint32(off + 12, true),
+          blockAlign: view.getUint16(off + 20, true)
+        };
+      } else if (id === "data") {
+        pcm = new Uint8Array(buf, off + 8, Math.min(size, buf.byteLength - off - 8));
+        break;
+      }
+      off += 8 + size + (size % 2);
+    }
+    if (!fmt || !pcm) throw new Error("WAV 형식 오류");
+    return {
+      ...fmt,
+      pcm,
+      duration: pcm.length / (fmt.sampleRate * fmt.blockAlign),
+      fullBlob: new Blob([buf], { type: "audio/wav" })
+    };
+  }
 
-    const promptText = `Speak this single English sentence naturally, warmly, and conversationally like a real native speaker:\n\n${enText}`;
-    const speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName } } };
-    const blob = await requestGeminiTtsApi(promptText, speechConfig);
-    await putCachedAudioBlob(cacheKey, blob);
-    return blob;
+  function loadBundledWav(lessonId) {
+    if (!bundledWavCache.has(lessonId)) {
+      const p = fetch(`./audio/${lessonId}.wav?v=16`)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then(parseWav16);
+      p.catch(() => bundledWavCache.delete(lessonId));
+      bundledWavCache.set(lessonId, p);
+    }
+    return bundledWavCache.get(lessonId);
+  }
+
+  function getBundledMarks(lesson) {
+    const marks = (window.BUNDLED_AUDIO_MARKS || {})[lesson.id];
+    return Array.isArray(marks) && marks.length === (lesson.sentences || []).length - 1 ? marks : null;
+  }
+
+  async function getBundledSentenceBlob(lesson, idx) {
+    const marks = getBundledMarks(lesson);
+    if (!marks) return null;
+    const wav = await loadBundledWav(lesson.id);
+    const startSec = idx === 0 ? 0 : marks[idx - 1];
+    const endSec = idx >= marks.length ? wav.duration : marks[idx];
+    const toByte = (sec) =>
+      Math.max(0, Math.min(wav.pcm.length, Math.round(sec * wav.sampleRate) * wav.blockAlign));
+    return pcm16ToWavBlob(wav.pcm.subarray(toByte(startSec), toByte(endSec)), wav.sampleRate, wav.channels);
+  }
+
+  function playBlobInAudio(blob, sessionId, onEnded) {
+    if (audioState.currentBlobUrl) URL.revokeObjectURL(audioState.currentBlobUrl);
+    audioState.currentBlobUrl = URL.createObjectURL(blob);
+    const audio = audioState.htmlAudio;
+    audio.src = audioState.currentBlobUrl;
+    audio.playbackRate = Number(state.settings.rate) || 0.95;
+    audio.ontimeupdate = null;
+    audio.onended = () => {
+      if (audioState.playSessionId === sessionId) onEnded();
+    };
+    audio.play().catch(() => {
+      if (audioState.playSessionId !== sessionId) return;
+      showToast("⚠️ 오디오 재생이 차단되었습니다. 버튼을 한 번 더 눌러주세요.");
+      stopAudio(true);
+    });
+  }
+
+  // 앱 진입·복귀 시 Apps Script 컨테이너 워밍 (콜드스타트 1~3초 제거)
+  let lastProxyWarmAt = 0;
+  function warmUpProxy() {
+    if (Date.now() - lastProxyWarmAt < 4 * 60 * 1000) return;
+    lastProxyWarmAt = Date.now();
+    try {
+      fetch(DEFAULT_PROXY_URL, { method: "GET", cache: "no-store" }).catch(() => {});
+    } catch (_) {}
+  }
+
+  // v15 이하의 위치 기반 캐시(청크/문장 WAV) 1회 정리
+  async function purgeLegacyAudioCache() {
+    try {
+      if (localStorage.getItem("audio_cache_purged_v16") === "1") return;
+      const db = await openAudioDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(AUDIO_STORE, "readwrite");
+        const store = tx.objectStore(AUDIO_STORE);
+        const req = store.getAllKeys();
+        req.onsuccess = () => {
+          (req.result || []).forEach((k) => {
+            if (!String(k).startsWith(TTS_CACHE_PREFIX)) store.delete(k);
+          });
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+      localStorage.setItem("audio_cache_purged_v16", "1");
+    } catch (_) {}
   }
 
   async function playArbitraryEnglish(enText, btnEl) {
@@ -1668,7 +1887,7 @@ ${userText}
 
       try {
         const geminiVoice = voiceSetting.split(":")[1] || "Zephyr";
-        const wavBlob = await fetchArbitraryEnglishBlob(cleanEn, geminiVoice);
+        const wavBlob = await getTtsClip(cleanEn, geminiVoice);
         if (audioState.playSessionId !== sessionId) return;
 
         if (btnEl && activeInlineTtsBtn === btnEl) {
@@ -1896,44 +2115,64 @@ ${userText}
         );
       }
 
-      if (BUNDLED_AUDIO_IDS.has(lesson.id) && geminiVoice === "Zephyr") {
-        playFullAudioSrc(`./audio/${lesson.id}.wav?v=15`, lesson, sessionId);
-        return;
-      }
-
-      const chunks = buildLessonChunks(lesson);
-      if (!chunks.length) {
+      if (!(lesson.sentences || []).length) {
         stopAudio(true);
         return;
       }
-      playGeminiChunkSequence(lesson, chunks, 0, geminiVoice, sessionId);
+      if (canUseBundled(lesson, geminiVoice)) {
+        playBundledFull(lesson, geminiVoice, sessionId);
+        return;
+      }
+      prefetchLessonClips(lesson, geminiVoice);
+      playClipSequence(lesson, 0, geminiVoice, sessionId);
       return;
     }
 
     startDeviceSpeechPlayback(lesson, sessionId, loopMode);
   }
 
-  function playFullAudioSrc(srcUrl, lesson, sessionId) {
+  async function playBundledFull(lesson, voiceName, sessionId) {
+    let wav;
+    try {
+      wav = await loadBundledWav(lesson.id);
+    } catch (_) {
+      if (audioState.playSessionId !== sessionId) return;
+      prefetchLessonClips(lesson, voiceName);
+      playClipSequence(lesson, 0, voiceName, sessionId);
+      return;
+    }
+    if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+
+    // 하이라이트: 실제 무음 경계(marks) 우선, 없으면 글자수 비율 추정
+    const marks = getBundledMarks(lesson);
     const lengths = lesson.sentences.map((s) => Math.max(8, (s.en || "").length));
     const totalChars = lengths.reduce((a, b) => a + b, 0);
-    const thresholds = [];
+    const ratioThresholds = [];
     let acc = 0;
     for (const len of lengths) {
       acc += len;
-      thresholds.push(acc / totalChars);
+      ratioThresholds.push(acc / totalChars);
     }
 
+    if (audioState.currentBlobUrl) URL.revokeObjectURL(audioState.currentBlobUrl);
+    audioState.currentBlobUrl = URL.createObjectURL(wav.fullBlob);
     const audio = audioState.htmlAudio;
-    audio.src = srcUrl;
+    audio.src = audioState.currentBlobUrl;
     audio.playbackRate = Number(state.settings.rate) || 0.95;
     setupMediaSession(lesson);
     highlightActiveSentence(0);
 
     audio.ontimeupdate = () => {
       if (audioState.playSessionId !== sessionId || !audio.duration) return;
-      const ratio = audio.currentTime / audio.duration;
-      const idx = thresholds.findIndex((t) => ratio <= t);
-      highlightActiveSentence(idx >= 0 ? idx : lesson.sentences.length - 1);
+      let idx;
+      if (marks) {
+        idx = marks.filter((m) => audio.currentTime >= m).length;
+      } else {
+        const ratio = audio.currentTime / audio.duration;
+        idx = ratioThresholds.findIndex((t) => ratio <= t);
+        if (idx < 0) idx = lesson.sentences.length - 1;
+      }
+      highlightActiveSentence(idx);
     };
 
     audio.onended = () => {
@@ -1961,16 +2200,18 @@ ${userText}
     });
   }
 
-  async function playGeminiChunkSequence(lesson, chunks, chunkIdx, voiceName, sessionId) {
+  // 문장 단위 클립 순차 재생 (클립은 전 탭 공유 해시 캐시에서 즉시 꺼내거나 합성 대기)
+  async function playClipSequence(lesson, idx, voiceName, sessionId) {
     if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+    const sents = lesson.sentences || [];
 
-    if (chunkIdx >= chunks.length) {
+    if (idx >= sents.length) {
       if (audioState.isLooping && Date.now() < audioState.loopEndTime) {
         audioState.loopCycle += 1;
         els.loopCycleDisplay.textContent = `(${audioState.loopCycle}회차)`;
         const gap = Number(state.settings.pauseMs) || 800;
         audioState.nextSentenceTimeout = setTimeout(() => {
-          playGeminiChunkSequence(lesson, chunks, 0, voiceName, sessionId);
+          playClipSequence(lesson, 0, voiceName, sessionId);
         }, gap);
       } else {
         stopAudio(true);
@@ -1979,66 +2220,29 @@ ${userText}
       return;
     }
 
-    const chunk = chunks[chunkIdx];
+    const sentence = sents[idx];
+    highlightActiveSentence(idx);
     els.ttsLoadingBar.classList.remove("hidden");
 
-    for (let ahead = 1; ahead <= 2; ahead++) {
-      if (chunkIdx + ahead < chunks.length) {
-        fetchChunkTtsBlob(lesson, chunks[chunkIdx + ahead], voiceName).catch(() => {});
-      }
-    }
-
-    let wavBlob;
+    let blob;
     try {
-      wavBlob = await fetchChunkTtsBlob(lesson, chunk, voiceName);
+      blob = await getTtsClip(sentence.en, getSentenceVoice(sentence, voiceName));
     } catch (err) {
       if (audioState.playSessionId !== sessionId) return;
       stopAudio(true);
-      showToast(`⚠️ 제미나이 음성 생성 실패: ${err.message}`, 4500);
+      showToast(`⚠️ 원어민 음성 생성 실패: ${err.message}`, 4500);
       return;
     }
 
     if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
     els.ttsLoadingBar.classList.add("hidden");
+    if (idx === 0) setupMediaSession(lesson);
 
-    if (audioState.currentBlobUrl) {
-      URL.revokeObjectURL(audioState.currentBlobUrl);
-    }
-    const url = URL.createObjectURL(wavBlob);
-    audioState.currentBlobUrl = url;
-
-    const lengths = chunk.sentences.map((s) => Math.max(8, (s.en || "").length));
-    const totalChars = lengths.reduce((a, b) => a + b, 0);
-    const thresholds = [];
-    let acc = 0;
-    for (const len of lengths) {
-      acc += len;
-      thresholds.push(acc / totalChars);
-    }
-
-    const audio = audioState.htmlAudio;
-    audio.src = url;
-    audio.playbackRate = Number(state.settings.rate) || 0.95;
-    setupMediaSession(lesson);
-    highlightActiveSentence(chunk.startSentence);
-
-    audio.ontimeupdate = () => {
-      if (audioState.playSessionId !== sessionId || !audio.duration) return;
-      const ratio = audio.currentTime / audio.duration;
-      const localIdx = thresholds.findIndex((t) => ratio <= t);
-      const targetIdx = chunk.startSentence + (localIdx >= 0 ? localIdx : chunk.sentences.length - 1);
-      highlightActiveSentence(targetIdx);
-    };
-
-    audio.onended = () => {
-      if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
-      playGeminiChunkSequence(lesson, chunks, chunkIdx + 1, voiceName, sessionId);
-    };
-
-    audio.play().catch(() => {
-      if (audioState.playSessionId !== sessionId) return;
-      showToast("⚠️ 오디오 재생이 차단되었습니다. 버튼을 한 번 더 눌러주세요.");
-      stopAudio(true);
+    playBlobInAudio(blob, sessionId, () => {
+      if (!audioState.isPlaying) return;
+      audioState.nextSentenceTimeout = setTimeout(() => {
+        playClipSequence(lesson, idx + 1, voiceName, sessionId);
+      }, SENTENCE_GAP_MS);
     });
   }
 
@@ -2092,7 +2296,14 @@ ${userText}
 
       try {
         const geminiVoice = voiceSetting.split(":")[1] || "Zephyr";
-        const wavBlob = await fetchSingleSentenceGeminiBlob(lesson, idx, geminiVoice);
+        let wavBlob = null;
+        if (canUseBundled(lesson, geminiVoice)) {
+          // Step 1~3 내장 WAV: 해당 문장 구간만 잘라 즉시 재생 (API 호출 0회)
+          wavBlob = await getBundledSentenceBlob(lesson, idx).catch(() => null);
+        }
+        if (!wavBlob) {
+          wavBlob = await getTtsClip(sentence.en, getSentenceVoice(sentence, geminiVoice));
+        }
         if (audioState.playSessionId !== sessionId) return;
         els.ttsLoadingBar.classList.add("hidden");
 
@@ -2197,7 +2408,9 @@ ${userText}
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && audioState.isPlaying && audioState.isLooping) {
+    if (document.visibilityState !== "visible") return;
+    warmUpProxy();
+    if (audioState.isPlaying && audioState.isLooping) {
       requestWakeLock();
     }
   });
@@ -2212,7 +2425,7 @@ ${userText}
     }
 
     const primaryModel = state.settings.model || "gemini-2.5-flash";
-    const fallbackModels = [primaryModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    const fallbackModels = [primaryModel, "gemini-2.5-flash"]
       .filter((v, i, a) => a.indexOf(v) === i);
 
     let lastErr = null;
@@ -3008,8 +3221,10 @@ grammar.items는 3~5개로 작성하세요.
   if ("speechSynthesis" in window) {
     window.speechSynthesis.onvoiceschanged = loadDeviceVoices;
   }
+  warmUpProxy();
   renderAll();
   registerServiceWorker();
+  setTimeout(purgeLegacyAudioCache, 5000);
 
   if (!state.hideHelp && !hasGeminiAccess()) {
     setTimeout(() => openModal("modalHelp"), 400);
