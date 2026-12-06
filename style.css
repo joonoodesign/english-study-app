@@ -2222,3 +2222,307 @@ html, body {
   color: #fff;
   box-shadow: 0 4px 12px rgba(217, 119, 6, 0.3);
 }
+
+
+/* ========================================================= */
+/* v18: ⚡ 원어민 만능동사 6개 마스터 · 한국어 친절 해설(koTip)   */
+/* ========================================================= */
+
+/* 🎤 첫 화면 → 만능동사 카드 원터치 바로가기 */
+.btn-jump-power {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1.5px solid #f59e0b;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(217, 119, 6, 0.06));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.btn-jump-power:active {
+  transform: scale(0.98);
+}
+.jump-power-main {
+  font-size: 14.5px;
+  font-weight: 900;
+  color: #b45309;
+}
+[data-theme="dark"] .jump-power-main {
+  color: #fbbf24;
+}
+.jump-power-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* ⚡ 만능동사 카드 */
+.power-verbs-card {
+  border-top: 4px solid #f59e0b;
+}
+.pv-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.pv-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 11px;
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.pv-filter-chip.active {
+  background: #f59e0b;
+  border-color: #d97706;
+  color: #fff;
+}
+.pv-chip-count {
+  font-size: 10.5px;
+  font-weight: 800;
+  opacity: 0.75;
+}
+.pv-guide-box {
+  margin-top: 10px;
+  margin-bottom: 12px;
+}
+.pv-guide-intro {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  overflow-wrap: break-word;
+}
+.pv-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.pv-mini-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid #f59e0b;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+.pv-mini-verb {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #b45309;
+}
+[data-theme="dark"] .pv-mini-verb {
+  color: #fbbf24;
+}
+.pv-mini-core {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  max-width: 100%;
+}
+.pv-detail {
+  padding: 12px 13px;
+  border-radius: 13px;
+  border-left: 4px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.09);
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+.pv-detail-head {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.pv-detail-verb {
+  font-size: 15px;
+  font-weight: 900;
+  color: #b45309;
+  margin-right: 4px;
+}
+[data-theme="dark"] .pv-detail-verb {
+  color: #fbbf24;
+}
+.pv-detail-core {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.45;
+  color: var(--text);
+}
+.pv-detail-desc {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+.pv-detail-ex {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.power-btn-row .btn-play-loop .btn-label,
+.bones-btn-row .btn-play-loop .btn-label {
+  white-space: normal;
+  line-height: 1.25;
+  text-align: left;
+  word-break: keep-all;
+}
+.power-status-row {
+  margin-top: 14px;
+}
+
+/* 문장 카드: ⚡ 동사 라벨 (동사명만 표기 → 정답 스포일러 0) */
+.pv-verb-label {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+}
+[data-theme="dark"] .pv-verb-label {
+  color: #fbbf24;
+}
+
+/* 문장 카드: 💡 한국어 치환·어순 코칭 */
+.sentence-tip {
+  margin: 6px 0 0;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+.bones-list .sentence-tip {
+  background: var(--accent-soft);
+}
+/* 🔤 영어만 보기 = 직독직해 훈련 → 한국어 해설도 숨김 */
+.sentence-list.vm-en .sentence-tip {
+  display: none;
+}
+/* 🎧 귀뚫기: 영어·한국어와 동일하게 가림, 문장 터치(revealed) 시 공개 */
+.sentence-list.blind-mode .sentence-tip {
+  filter: blur(7px);
+  user-select: none;
+  transition: filter 0.2s ease;
+}
+.sentence-list.blind-mode .sentence-item.revealed .sentence-tip {
+  filter: none;
+  user-select: text;
+}
+/* ⚡ 2초 순발력 제시 단계: 해설 속 영어 정답 가림 (높이 고정 → 레이아웃 점프 0) */
+.sentence-item.reflex-prompt .sentence-tip {
+  filter: blur(8px) !important;
+  opacity: 0.25;
+  user-select: none;
+}
+/* 공개 단계: 귀뚫기와 동시 활성이어도 해설 공개 */
+.sentence-item.reflex-reveal .sentence-tip {
+  filter: none !important;
+  opacity: 1 !important;
+}
+/* ⚡ 순발력 제시·공개 전환은 0ms 즉시 (귀뚫기 filter 트랜지션 잔상·순간 스포일러 차단) */
+.sentence-item.reflex-prompt .sentence-en,
+.sentence-item.reflex-prompt .sentence-ko,
+.sentence-item.reflex-prompt .sentence-tip,
+.sentence-item.reflex-reveal .sentence-en,
+.sentence-item.reflex-reveal .sentence-ko,
+.sentence-item.reflex-reveal .sentence-tip {
+  transition: none !important;
+}
+
+/* 🎤 번역 결과 4단계 한국어 해설 */
+.tier-ko-tip {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+.tier-box.tier-power .tier-ko-tip {
+  color: var(--text);
+}
+
+/* 📅 기록장 카드 ⚡ 만능동사 줄 (라벨행 / 문장 / 해설 분리 → 390px 오버플로 0) */
+.utter-power {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-left: 3px solid #f59e0b;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.08);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.utter-power-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.utter-power-label {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #b45309;
+}
+[data-theme="dark"] .utter-power-label {
+  color: #fbbf24;
+}
+.utter-power-tts {
+  margin-left: auto;
+}
+.utter-power-en {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text);
+  cursor: pointer;
+}
+.utter-power-tip {
+  display: block;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  word-break: keep-all;
+}
+.utter-power-empty {
+  cursor: pointer;
+}

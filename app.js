@@ -46,7 +46,8 @@
   let isMicRecording = false;
   let activeInlineTtsBtn = null;
   // v17: 내 패턴 탭에서 하단 도크 ▶/🔁가 재생할 대상 (마지막으로 조작한 플레이어)
-  const uiState = { patternsSource: "dnaTop", bonesBusy: false };
+  // v18: ⚡ 만능동사 필터("ALL" | GET~KEEP) · 맞춤 생성 중 플래그
+  const uiState = { patternsSource: "dnaTop", bonesBusy: false, powerVerbFilter: "ALL", powerBusy: false };
 
   // 오디오 / 연속재생 상태
   const audioState = {
@@ -66,7 +67,7 @@
     currentBlobUrl: null,
     voices: [],
     playSessionId: 0,
-    activeSource: "lesson", // v17: "lesson" | "dnaTop" | "bones"
+    activeSource: "lesson", // v17: "lesson" | "dnaTop" | "bones" · v18: | "powerVerbs"
     reflex: { phase: "idle", idx: -1, deadline: 0, ticker: null, watchdog: null, stepToken: 0, waiting: false }
   };
   audioState.htmlAudio.playsInline = true;
@@ -129,6 +130,19 @@
     btnBonesPlayLoop: $("btnBonesPlayLoop"),
     btnBonesReset: $("btnBonesReset"),
     bonesPlayList: $("bonesPlayList"),
+    // v18: ⚡ 원어민 만능동사 6개 마스터
+    btnJumpPowerVerbs: $("btnJumpPowerVerbs"),
+    powerVerbsCard: $("powerVerbsCard"),
+    powerVerbFilterRow: $("powerVerbFilterRow"),
+    powerVerbGuideBox: $("powerVerbGuideBox"),
+    powerStatusPill: $("powerStatusPill"),
+    btnPowerReset: $("btnPowerReset"),
+    inputPowerKeyword: $("inputPowerKeyword"),
+    btnPowerRegenerate: $("btnPowerRegenerate"),
+    powerLoading: $("powerLoading"),
+    btnPowerPlayOnce: $("btnPowerPlayOnce"),
+    btnPowerPlayLoop: $("btnPowerPlayLoop"),
+    powerVerbsPlayList: $("powerVerbsPlayList"),
     // 기존 영어일기·일상회화 커리큘럼 요소
     btnPrevStep: $("btnPrevStep"),
     btnNextStep: $("btnNextStep"),
@@ -411,6 +425,7 @@
     const sentences = (bonesData.sentences || []).map((b) => ({
       en: b.en,
       ko: b.ko,
+      koTip: b.koTip || "",
       boneNo: b.boneNo,
       boneLabel: b.boneLabel
     }));
@@ -428,18 +443,52 @@
 
   function resolveDefaultSource() {
     if (state.mode === "patterns") {
-      return uiState.patternsSource === "bones" ? "bones" : "dnaTop";
+      const ps = uiState.patternsSource;
+      return ps === "bones" || ps === "powerVerbs" ? ps : "dnaTop";
     }
     return "lesson";
   }
 
+  // v18: ⚡ 만능동사 → 재생용 lesson (현재 필터 적용 → DOM 목록과 인덱스 1:1 일치)
+  const POWER_VERB_LIST = ["GET", "TAKE", "MAKE", "PUT", "GIVE", "KEEP"];
+  function getPowerVerbsData() {
+    return window.SpeechDNA && typeof window.SpeechDNA.getPowerVerbsDrill === "function"
+      ? window.SpeechDNA.getPowerVerbsDrill()
+      : { sentences: [], isCustom: false, generatedAt: 0 };
+  }
+
+  function getPowerVerbFilter() {
+    const f = uiState.powerVerbFilter;
+    return POWER_VERB_LIST.includes(f) ? f : "ALL";
+  }
+
+  function getPowerVerbsLesson(data = getPowerVerbsData()) {
+    const filter = getPowerVerbFilter();
+    const sentences = (data.sentences || [])
+      .filter((s) => filter === "ALL" || s.verb === filter)
+      .map((s) => ({ en: s.en, ko: s.ko, koTip: s.koTip || "", verb: s.verb }));
+    return {
+      id: `power-${filter}-${hashShort(sentences.map((s) => s.en).join("|"))}`,
+      step: "⚡",
+      level: data.isCustom ? "내 말 만능동사" : "기본 만능동사",
+      title: filter === "ALL" ? "6 Power Verbs" : `Power Verb ${filter}`,
+      subtitle: "원어민 만능동사 6개 마스터",
+      isCustom: !!data.isCustom,
+      generatedAt: data.generatedAt || 0,
+      filter,
+      sentences
+    };
+  }
+
   function getPlaybackLesson(source = resolveDefaultSource()) {
+    if (source === "powerVerbs") return getPowerVerbsLesson();
     if (source === "bones") return getBonesLesson();
     if (source === "dnaTop") return getCurrentDnaTopLesson();
     return getCurrentLesson();
   }
 
   function getListElForSource(source) {
+    if (source === "powerVerbs") return els.powerVerbsPlayList;
     if (source === "bones") return els.bonesPlayList;
     if (source === "dnaTop") return els.dnaTopPlayList;
     return els.sentenceList;
@@ -640,15 +689,22 @@
         const boneRow = s.boneNo
           ? `<span class="bone-label">뼈대 #${Number(s.boneNo)} · ${escapeHtml(s.boneLabel || "")}</span>`
           : "";
+        // v18: 만능동사 라벨은 동사명만 (정답 구문 스포일러 0)
+        const verbRow = s.verb
+          ? `<span class="pv-verb-label pv-${escapeHtml(String(s.verb).toLowerCase())}">⚡ ${escapeHtml(s.verb)}</span>`
+          : "";
         const enHtml = vm === "chunk" ? formatChunksHtml(s.en) : escapeHtml(s.en);
         // v17: ko는 항상 DOM에 두고 vm-* CSS로 숨김 → ⚡순발력 모드가 '영어만' 보기에서도 한국어 제시 가능
         const koHtml = s.ko ? `<p class="sentence-ko">${escapeHtml(s.ko)}</p>` : "";
+        // v18: 한국어 코칭(koTip)은 영어 정답을 포함 → 귀뚫기·⚡순발력 제시 단계에서 CSS로 가림
+        const tipHtml = s.koTip ? `<p class="sentence-tip">${escapeHtml(s.koTip)}</p>` : "";
         const activeCls = isActiveSource && audioState.currentSentenceIdx === i ? "active-speaking" : "";
         return `
           <div class="sentence-item ${activeCls}" data-idx="${i}">
-            ${boneRow}
+            ${boneRow}${verbRow}
             <p class="sentence-en">${speakerBadge}${enHtml}</p>
             ${koHtml}
+            ${tipHtml}
           </div>
         `;
       })
@@ -707,6 +763,8 @@
     const powerBadge = entry.powerVerbs
       ? `<span class="power-verbs-badge">${escapeHtml(entry.powerVerbs)}</span>`
       : "";
+    // v18: 각 단계 영어 문장 바로 아래 친절한 한국어 해설
+    const tipLine = (tip) => (tip ? `<p class="tier-ko-tip">${escapeHtml(tip)}</p>` : "");
     const powerTierHtml = entry.powerVerbEn
       ? `
         <div class="tier-box tier-power">
@@ -715,6 +773,7 @@
             <button type="button" class="btn-tts-mini" data-tts-en="${escapeHtml(entry.powerVerbEn)}">🔊 듣기</button>
           </div>
           <p class="tier-en-text">${escapeHtml(entry.powerVerbEn)}</p>
+          ${tipLine(entry.powerVerbTip)}
         </div>`
       : "";
 
@@ -736,6 +795,7 @@
             <button type="button" class="btn-tts-mini" data-tts-en="${escapeHtml(entry.basicEn)}">🔊 듣기</button>
           </div>
           <p class="tier-en-text">${escapeHtml(entry.basicEn)}</p>
+          ${tipLine(entry.basicTip)}
         </div>
 
         <div class="tier-box tier-natural">
@@ -744,6 +804,7 @@
             <button type="button" class="btn-tts-mini" data-tts-en="${escapeHtml(entry.naturalEn)}">🔊 듣기</button>
           </div>
           <p class="tier-en-text">${escapeHtml(entry.naturalEn)}</p>
+          ${tipLine(entry.naturalTip)}
         </div>
         ${powerTierHtml}
 
@@ -753,6 +814,7 @@
             <button type="button" class="btn-tts-mini" data-tts-en="${escapeHtml(entry.advancedEn)}">🔊 듣기</button>
           </div>
           <p class="tier-en-text">${escapeHtml(entry.advancedEn)}</p>
+          ${tipLine(entry.advancedTip)}
         </div>
       </div>
 
@@ -770,22 +832,25 @@
   }
 
   // v17: 레거시(v15/v16) 사용자 엔트리는 카드에 띄울 때 ⚡만능동사 버전을 백그라운드로 1회 보강
+  // v18: 한국어 4단계 해설(tip) 누락 엔트리도 같은 1회 호출로 보강 (기존 powerVerbEn 보존)
   const powerUpgradeTried = new Set(); // 세션당 엔트리별 1회만 시도 (실패 시 반복 호출 0회)
   function maybeUpgradePowerVerb(entry) {
     const dna = window.SpeechDNA;
-    if (!entry || entry.powerVerbEn || !dna || typeof dna.needsPowerVerbUpgrade !== "function") return;
+    if (!entry || !dna || typeof dna.needsPowerVerbUpgrade !== "function") return;
     if (powerUpgradeTried.has(entry.id)) return;
     if (!dna.needsPowerVerbUpgrade(entry.id) || !hasGeminiAccess()) return;
     powerUpgradeTried.add(entry.id);
+    const hadPower = !!entry.powerVerbEn;
     dna
       .upgradeEntryPowerVerb(entry.id, callGeminiJson)
       .then((updated) => {
-        if (!updated || !updated.powerVerbEn) return;
+        if (!updated) return;
+        if (state.mode === "speak") renderTodayUtterList();
         const showing = lastTranslatedResult && lastTranslatedResult.entry;
         if (!showing || showing.id !== updated.id) return;
         lastTranslatedResult = { ...lastTranslatedResult, entry: updated };
         if (state.mode === "speak") renderSpeakResultCard();
-        prefetchTranslatedEntry(updated);
+        if (!hadPower && updated.powerVerbEn) prefetchTranslatedEntry(updated);
       })
       .catch(() => {});
   }
@@ -818,6 +883,23 @@
     els.todayUtterList.innerHTML = listToRender
       .map((item) => {
         const seedBadge = item.isSeed ? `<span class="pill-category">예시</span>` : "";
+        // v18: ⚡ 만능동사 표현을 기록장 카드에 전면 노출 (상단 라벨행 / 문장 / 한국어 팁 분리 → 390px 오버플로 0)
+        const powerHtml = item.powerVerbEn
+          ? `
+            <div class="utter-power">
+              <div class="utter-power-head">
+                <span class="utter-power-label">⚡ 만능동사</span>
+                ${item.powerVerbs ? `<span class="power-verbs-badge">${escapeHtml(item.powerVerbs)}</span>` : ""}
+                <button type="button" class="btn-tts-mini utter-power-tts" data-utter-tts="${escapeHtml(item.powerVerbEn)}" aria-label="만능동사 문장 듣기">🔊</button>
+              </div>
+              <p class="utter-power-en" data-inspect-id="${escapeHtml(item.id)}">${escapeHtml(item.powerVerbEn)}</p>
+              ${item.powerVerbTip ? `<p class="utter-power-tip">${escapeHtml(item.powerVerbTip)}</p>` : ""}
+            </div>`
+          : `
+            <div class="utter-power utter-power-empty" data-inspect-id="${escapeHtml(item.id)}">
+              <span class="utter-power-label">⚡ 만능동사</span>
+              <span class="utter-power-tip">문장을 터치하면 GET·TAKE·MAKE 같은 쉬운 만능동사 버전을 만들어 드려요</span>
+            </div>`;
         return `
           <div class="utter-item" data-entry-id="${escapeHtml(item.id)}">
             <div class="utter-top">
@@ -829,6 +911,7 @@
             </div>
             <p class="utter-ko" data-inspect-id="${escapeHtml(item.id)}">${escapeHtml(item.ko)}</p>
             <p class="utter-en" data-inspect-id="${escapeHtml(item.id)}">${escapeHtml(item.naturalEn)}</p>
+            ${powerHtml}
             <div class="utter-actions">
               <div class="utter-actions-left">
                 <button type="button" class="btn-utter-action primary" data-utter-tts="${escapeHtml(item.naturalEn)}">🔊 원어민 발음</button>
@@ -1041,6 +1124,9 @@
     // 1-B) v17: 🦴 나만의 12문장 어순 뼈대
     renderBonesSection();
 
+    // 1-A) v18: ⚡ 원어민 만능동사 6개 마스터
+    renderPowerVerbsSection();
+
     // 2) 내가 가장 많이 쓰는 말 패턴 TOP 랭킹
     const topPatterns = window.SpeechDNA.getTopPatterns(8);
     if (!topPatterns.length) {
@@ -1199,6 +1285,170 @@
     renderPatternsView();
     schedulePrefetchCurrentLesson();
     showToast("↺ 기본 12문장으로 되돌렸습니다.");
+  }
+
+  // =========================================================
+  // 4-B3. v18 ⚡ 『원어민 만능동사 6개 마스터』 (GET · TAKE · MAKE · PUT · GIVE · KEEP)
+  // =========================================================
+  function getPowerVerbsGuideList() {
+    return window.SpeechDNA && typeof window.SpeechDNA.getPowerVerbsGuide === "function"
+      ? window.SpeechDNA.getPowerVerbsGuide()
+      : [];
+  }
+
+  function renderPowerVerbsSection() {
+    if (!els.powerVerbsPlayList) return;
+    const data = getPowerVerbsData();
+    const all = data.sentences || [];
+    const filter = getPowerVerbFilter();
+
+    if (els.powerStatusPill) {
+      if (data.isCustom) {
+        const d = new Date(data.generatedAt || Date.now());
+        els.powerStatusPill.textContent = `✨ 내 말 맞춤 ${all.length}문장 · ${d.getMonth() + 1}/${d.getDate()}`;
+        els.powerStatusPill.classList.add("pill-done");
+      } else {
+        els.powerStatusPill.textContent = `기본 ${all.length}문장`;
+        els.powerStatusPill.classList.remove("pill-done");
+      }
+    }
+    if (els.btnPowerReset) els.btnPowerReset.classList.toggle("hidden", !data.isCustom);
+
+    // 필터 칩 7개 (전체 + 6동사, 개수 동적 표시)
+    if (els.powerVerbFilterRow) {
+      const chips = [{ key: "ALL", label: `전체 ${all.length}` }].concat(
+        POWER_VERB_LIST.map((v) => ({ key: v, label: v, count: all.filter((s) => s.verb === v).length }))
+      );
+      els.powerVerbFilterRow.innerHTML = chips
+        .map((c) => {
+          const on = c.key === filter;
+          const countHtml = c.count != null ? `<span class="pv-chip-count">${c.count}</span>` : "";
+          return `<button type="button" class="pv-filter-chip ${on ? "active" : ""}" data-pv-filter="${c.key}" role="tab" aria-selected="${on}">${escapeHtml(c.label)}${countHtml}</button>`;
+        })
+        .join("");
+      els.powerVerbFilterRow.querySelectorAll("[data-pv-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => setPowerVerbFilter(btn.getAttribute("data-pv-filter")));
+      });
+    }
+
+    // 원어민 머릿속 한국어 핵심 그림 설명 박스
+    if (els.powerVerbGuideBox) {
+      const guide = getPowerVerbsGuideList();
+      if (filter === "ALL") {
+        els.powerVerbGuideBox.innerHTML = `
+          <p class="pv-guide-intro">💡 어려운 단어(review·complete·postpone…)를 몰라도 괜찮아요! 원어민은 이 6개 동사에 짧은 단어를 붙여 대부분의 말을 해요. 동사를 누르면 자세한 그림 설명과 예문만 모아 볼 수 있어요.</p>
+          <div class="pv-guide-grid">
+            ${guide
+              .map(
+                (g) => `
+              <button type="button" class="pv-mini-card pv-${g.verb.toLowerCase()}" data-pv-filter="${g.verb}">
+                <span class="pv-mini-verb">${escapeHtml(g.emoji)} ${escapeHtml(g.verb)}</span>
+                <span class="pv-mini-core">${escapeHtml(g.core)}</span>
+              </button>`
+              )
+              .join("")}
+          </div>`;
+        els.powerVerbGuideBox.querySelectorAll("[data-pv-filter]").forEach((btn) => {
+          btn.addEventListener("click", () => setPowerVerbFilter(btn.getAttribute("data-pv-filter")));
+        });
+      } else {
+        const g = guide.find((x) => x.verb === filter) || { verb: filter, emoji: "⚡", core: "", desc: "", examples: "" };
+        els.powerVerbGuideBox.innerHTML = `
+          <div class="pv-detail pv-${g.verb.toLowerCase()}">
+            <p class="pv-detail-head"><span class="pv-detail-verb">${escapeHtml(g.emoji)} ${escapeHtml(g.verb)}</span> 원어민 머릿속 그림</p>
+            ${g.core ? `<p class="pv-detail-core">${escapeHtml(g.core)}</p>` : ""}
+            ${g.desc ? `<p class="pv-detail-desc">${escapeHtml(g.desc)}</p>` : ""}
+            ${g.examples ? `<p class="pv-detail-ex">📝 ${escapeHtml(g.examples)}</p>` : ""}
+          </div>`;
+      }
+    }
+
+    renderSentenceListInto(els.powerVerbsPlayList, getPowerVerbsLesson(data), "powerVerbs");
+  }
+
+  function getPowerLoopLabel() {
+    const f = getPowerVerbFilter();
+    return f === "ALL" ? "만능동사 1시간 연속재생" : `${f} 문장 1시간 연속재생`;
+  }
+
+  // 필터 변경: 만능동사 재생 중일 때만 개입 (연속재생→새 목록으로 재시작, 단발→정지) / 타 소스 재생은 유지
+  function setPowerVerbFilter(next) {
+    const target = POWER_VERB_LIST.includes(next) ? next : "ALL";
+    if (target === getPowerVerbFilter()) return;
+    const pvPlaying = audioState.isPlaying && !activeInlineTtsBtn && audioState.activeSource === "powerVerbs";
+    const wasLoop = audioState.isLooping;
+    if (pvPlaying) stopAudio(true);
+    uiState.powerVerbFilter = target;
+    uiState.patternsSource = "powerVerbs";
+    renderPowerVerbsSection();
+    updateAudioButtonsUI();
+    if (pvPlaying && wasLoop) startPlayback(true, "powerVerbs");
+  }
+
+  // 전체 문장(필터 무관) 선행 캐싱: ensureTtsClips 1회 → CHIRP_BATCH_MAX(12) 기준 12 + 6 두 배치 자동 분할
+  function prefetchPowerVerbsClips(voice, opts = { allowFallback: false }) {
+    const items = (getPowerVerbsData().sentences || [])
+      .map((s) => ({ text: s.en, voice }))
+      .filter((it) => normalizeTtsText(it.text));
+    if (items.length) ensureTtsClips(items, opts).catch(() => {});
+  }
+
+  async function handleRegeneratePowerVerbs() {
+    if (!window.SpeechDNA || typeof window.SpeechDNA.regeneratePowerVerbsDrill !== "function") return;
+    if (uiState.powerBusy) return;
+    const keyword = ((els.inputPowerKeyword && els.inputPowerKeyword.value) || "").trim();
+    uiState.powerBusy = true;
+    if (els.btnPowerRegenerate) els.btnPowerRegenerate.disabled = true;
+    if (els.powerLoading) els.powerLoading.classList.remove("hidden");
+    try {
+      const res = await window.SpeechDNA.regeneratePowerVerbsDrill(keyword, callGeminiJson);
+      if (audioState.isPlaying && audioState.activeSource === "powerVerbs") stopAudio(true);
+      uiState.patternsSource = "powerVerbs";
+      uiState.powerVerbFilter = "ALL";
+      if (state.mode === "patterns") renderPatternsView();
+      const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
+      if (voiceSetting.startsWith("gemini:")) {
+        prefetchPowerVerbsClips(voiceSetting.split(":")[1] || "Zephyr");
+      }
+      const filled = (res && res.filledVerbs) || [];
+      showToast(
+        filled.length
+          ? `⚡ 내 말 만능동사 ${res.sentences.length}문장 완성! (${filled.join("·")} 일부는 기본 문장 사용)`
+          : `⚡ 내 말로 만든 만능동사 ${res.sentences.length}문장 완성! 원어민 음성까지 미리 준비합니다.`,
+        3600
+      );
+    } catch (err) {
+      showToast(`⚠️ ${err.message || "만능동사 문장 생성 실패"}`, 4200);
+    } finally {
+      uiState.powerBusy = false;
+      if (els.btnPowerRegenerate) els.btnPowerRegenerate.disabled = false;
+      if (els.powerLoading) els.powerLoading.classList.add("hidden");
+    }
+  }
+
+  function handleResetPowerVerbs() {
+    if (!window.SpeechDNA || typeof window.SpeechDNA.resetPowerVerbsDrill !== "function") return;
+    if (audioState.isPlaying && audioState.activeSource === "powerVerbs") stopAudio(true);
+    window.SpeechDNA.resetPowerVerbsDrill();
+    uiState.powerVerbFilter = "ALL";
+    renderPatternsView();
+    schedulePrefetchCurrentLesson();
+    showToast("↺ 기본 18문장으로 되돌렸습니다.");
+  }
+
+  // 🎤 내 말 번역 탭 → ⚡ 만능동사 카드 원터치 이동
+  function jumpToPowerVerbs() {
+    if (isMicRecording && activeVoiceController) activeVoiceController.stop();
+    if (state.mode !== "patterns") {
+      stopAudio(true);
+      state.mode = "patterns";
+      saveState();
+      renderAll();
+    }
+    uiState.patternsSource = "powerVerbs";
+    requestAnimationFrame(() => {
+      if (els.powerVerbsCard) els.powerVerbsCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
   // =========================================================
@@ -1568,6 +1818,9 @@ ${userText}
     setBtn(els.btnDnaPlayLoop, playingLoop && src === "dnaTop", "🔁", "내 최다 문장 연속재생", "연속재생 끄기");
     setBtn(els.btnBonesPlayOnce, playingOnce && src === "bones", "▶", "1번 듣기", "재생 중지");
     setBtn(els.btnBonesPlayLoop, playingLoop && src === "bones", "🔁", "나만의 12문장 1시간 연속재생", "연속재생 끄기");
+    // v18: ⚡ 만능동사
+    setBtn(els.btnPowerPlayOnce, playingOnce && src === "powerVerbs", "▶", "1번 듣기", "재생 중지");
+    setBtn(els.btnPowerPlayLoop, playingLoop && src === "powerVerbs", "🔁", getPowerLoopLabel(), "연속재생 끄기");
 
     if (playingLoop) {
       els.loopBanner.classList.remove("hidden");
@@ -1946,7 +2199,10 @@ ${userText}
         }
         if (state.mode === "patterns") {
           prefetchLessonClips(getCurrentDnaTopLesson(), voiceName);
-          if (isChirpAvailable()) prefetchBonesClips(voiceName);
+          if (isChirpAvailable()) {
+            prefetchBonesClips(voiceName);
+            prefetchPowerVerbsClips(voiceName);
+          }
           prefetchPatternExtras(voiceName);
           return;
         }
@@ -2140,6 +2396,7 @@ ${userText}
     applyReflexDom(els.sentenceList, "lesson");
     applyReflexDom(els.dnaTopPlayList, "dnaTop");
     applyReflexDom(els.bonesPlayList, "bones");
+    applyReflexDom(els.powerVerbsPlayList, "powerVerbs");
   }
 
   function enterReflexPrompt(idx, delay, sessionId, token) {
@@ -2365,7 +2622,9 @@ ${userText}
     if (!("mediaSession" in navigator)) return;
     try {
       const artistLabel =
-        audioState.activeSource === "bones"
+        audioState.activeSource === "powerVerbs"
+          ? "1분 영어 · 원어민 만능동사 6개"
+          : audioState.activeSource === "bones"
           ? "1분 영어 · 나만의 12문장 어순 뼈대"
           : audioState.activeSource === "dnaTop"
           ? "1분 영어 · 내 최다 빈도 문장"
@@ -2552,6 +2811,8 @@ ${userText}
         showToast(
           state.reflexMode
             ? "⚡ 2초 순발력 모드 1시간 연속재생! 한국어를 보고 먼저 영어로 말해보세요."
+            : source === "powerVerbs"
+            ? "🔁 ⚡ 만능동사 1시간 연속재생 시작!"
             : source === "bones"
             ? "🔁 나만의 12문장 1시간 연속재생 시작!"
             : source === "dnaTop"
@@ -3442,6 +3703,30 @@ grammar.items는 3~5개로 작성하세요.
         if (e.key === "Enter") {
           e.preventDefault();
           handleRegenerateBones();
+        }
+      });
+    }
+    // v18: ⚡ 원어민 만능동사 6개 마스터
+    if (els.btnJumpPowerVerbs) {
+      els.btnJumpPowerVerbs.addEventListener("click", jumpToPowerVerbs);
+    }
+    if (els.btnPowerPlayOnce) {
+      els.btnPowerPlayOnce.addEventListener("click", () => startPlayback(false, "powerVerbs"));
+    }
+    if (els.btnPowerPlayLoop) {
+      els.btnPowerPlayLoop.addEventListener("click", () => startPlayback(true, "powerVerbs"));
+    }
+    if (els.btnPowerRegenerate) {
+      els.btnPowerRegenerate.addEventListener("click", handleRegeneratePowerVerbs);
+    }
+    if (els.btnPowerReset) {
+      els.btnPowerReset.addEventListener("click", handleResetPowerVerbs);
+    }
+    if (els.inputPowerKeyword) {
+      els.inputPowerKeyword.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          handleRegeneratePowerVerbs();
         }
       });
     }

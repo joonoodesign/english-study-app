@@ -7,13 +7,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1분 영어" />
-  <meta name="app-version" content="v17 LIVE_V17_OK power-verbs-12bones-reflex-chunks" />
+  <meta name="app-version" content="v18 LIVE_V18_OK power-verbs-master-korean-coaching" />
   <meta name="description" content="한국어로 말하면 즉시 4단 영어 번역(⚡만능동사 6) &amp; 내 말 패턴 자동 누적, 나만의 12문장 어순 뼈대·⚡2초 순발력·어순청크, 영어일기·일상회화 1시간 연속재생 영어학습 앱" />
   <title>1분 영어 · Daily English Studio</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -90,11 +90,17 @@
         <div class="dna-card speak-capture-card">
           <div class="speak-hero-head">
             <div>
-              <span class="pill pill-primary">v17 실시간 말버릇 코치</span>
+              <span class="pill pill-primary">v18 실시간 말버릇 코치</span>
               <h2 class="dna-card-title">🎤 지금 하고 싶은 한국어를 말해보세요</h2>
-              <p class="dna-card-sub">쉬운 기본 · 원어민 실전 · ⚡만능동사 6개 · 고급 어휘 4단계로 즉시 번역하고 나의 영어 패턴 DNA에 자동 적립합니다.</p>
+              <p class="dna-card-sub">쉬운 기본 · 원어민 실전 · ⚡만능동사 6개 · 고급 어휘 4단계로 즉시 번역하고, 단계마다 왜 그렇게 말하는지 한국어로 친절하게 설명해 드려요.</p>
             </div>
           </div>
+
+          <!-- ⚡ v18: 만능동사 6개 비법 원터치 바로가기 -->
+          <button id="btnJumpPowerVerbs" class="btn-jump-power" type="button">
+            <span class="jump-power-main">⚡ 만능동사 6개 비법 보기 →</span>
+            <span class="jump-power-sub">GET · TAKE · MAKE · PUT · GIVE · KEEP 하나로 어려운 단어 없이 말하기</span>
+          </button>
 
           <!-- 원터치 대형 마이크 버튼 -->
           <div class="mic-stage">
@@ -223,13 +229,50 @@
           <div id="dnaTopPlayList" class="sentence-list"></div>
         </div>
 
+        <!-- ⚡ v18: 원어민 만능동사 6개 마스터 (GET · TAKE · MAKE · PUT · GIVE · KEEP) -->
+        <div id="powerVerbsCard" class="dna-card power-verbs-card">
+          <div class="dna-loop-head">
+            <div>
+              <span class="pill pill-level">⚡ 어려운 단어 대신 쉬운 동사 6개</span>
+              <h2 class="dna-card-title">⚡ 원어민 만능동사 6개 마스터</h2>
+              <p class="dna-card-sub">GET · TAKE · MAKE · PUT · GIVE · KEEP — 원어민 머릿속 그림을 한국어로 이해하고, review·complete 같은 어려운 단어를 쉽게 바꾸는 공식을 귀로 익혀요.</p>
+            </div>
+          </div>
+          <div id="powerVerbFilterRow" class="pv-filter-row" role="tablist" aria-label="만능동사 필터"></div>
+          <div id="powerVerbGuideBox" class="pv-guide-box" aria-live="polite"></div>
+          <div class="dna-loop-btn-row power-btn-row">
+            <button id="btnPowerPlayOnce" class="btn-play-once" type="button">
+              <span class="btn-icon">▶</span>
+              <span class="btn-label">1번 듣기</span>
+            </button>
+            <button id="btnPowerPlayLoop" class="btn-play-loop" type="button">
+              <span class="btn-icon">🔁</span>
+              <span class="btn-label">만능동사 1시간 연속재생</span>
+            </button>
+          </div>
+          <div class="passage-hint dna-passage-hint">
+            <span>💡 문장을 터치하면 즉시 듣기 · 하단 ⚡2초를 켜면 한국어만 보고 먼저 말하기</span>
+          </div>
+          <div id="powerVerbsPlayList" class="sentence-list power-verbs-list"></div>
+          <div class="bones-status-row power-status-row">
+            <span id="powerStatusPill" class="pill pill-primary">기본 18문장</span>
+            <button id="btnPowerReset" class="btn-text-mini hidden" type="button">↺ 기본 18문장으로</button>
+          </div>
+          <input type="text" id="inputPowerKeyword" class="text-input bones-keyword-input" maxlength="80" placeholder="(선택) 넣고 싶은 단어·상황 예) 시안, 택배, 회의" autocomplete="off" />
+          <button id="btnPowerRegenerate" class="btn-primary-gradient btn-bones-regen" type="button">✨ 내 누적 말·상황으로 만능동사 12문장 맞춤 생성</button>
+          <div id="powerLoading" class="loading-box hidden">
+            <div class="spinner"></div>
+            <p>내 말버릇을 6개 만능동사(동사당 2문장)로 바꾸고 한국어 치환 해설을 달고 있습니다...</p>
+          </div>
+        </div>
+
         <!-- 🦴 v17: 나만의 12문장 어순 뼈대 (팀 페리스 12문장 해체법) -->
         <div id="bonesCard" class="dna-card bones-card">
           <div class="dna-loop-head">
             <div>
               <span class="pill pill-level">🦴 팀 페리스 12문장 어순 해체법</span>
               <h2 class="dna-card-title">🦴 나만의 12문장 어순 뼈대</h2>
-              <p class="dna-card-sub">상태·소유·수여·대명사·의문·부정·조동사·미래까지 영어 어순의 뼈대 12개를 내 말로 바꿔 체화하세요.</p>
+              <p class="dna-card-sub">상태·소유·수여·대명사·의문·부정·조동사·미래까지 영어 어순의 뼈대 12개를 내 말로 바꿔 체화하세요. 문장마다 한국어와 어순이 왜 다른지 쉽게 설명해 드려요.</p>
             </div>
           </div>
           <div class="bones-status-row">
@@ -589,7 +632,14 @@
           <span class="tut-num">1</span>
           <div>
             <strong>🎤 내 말 즉시 번역 &amp; 🧬 내 패턴 자동 적립</strong>
-            <p>평소 내가 자주 쓰는 한국어를 말하거나 입력하면 <strong>기본 · 원어민 · ⚡만능동사 6 · 고급 4단계 영어</strong>로 즉시 변환되고, 자주 쓰는 말버릇 패턴이 자동 랭킹화됩니다.</p>
+            <p>평소 내가 자주 쓰는 한국어를 말하거나 입력하면 <strong>기본 · 원어민 · ⚡만능동사 6 · 고급 4단계 영어</strong>로 즉시 변환되고, 단계마다 <strong>왜 그렇게 말하는지 한국어 해설(💡)</strong>이 붙고, 자주 쓰는 말버릇 패턴이 자동 랭킹화됩니다.</p>
+          </div>
+        </div>
+        <div class="tut-step">
+          <span class="tut-num">⚡</span>
+          <div>
+            <strong>⚡ 원어민 만능동사 6개 마스터</strong>
+            <p>첫 화면의 <strong>[⚡ 만능동사 6개 비법 보기]</strong>를 누르면 GET·TAKE·MAKE·PUT·GIVE·KEEP의 원어민 머릿속 그림을 한국어로 배우고, 어려운 단어를 쉽게 바꾸는 18문장을 듣거나 내 말로 12문장을 맞춤 생성할 수 있어요.</p>
           </div>
         </div>
         <div class="tut-step">
@@ -640,8 +690,8 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=17"></script>
-  <script src="speech-dna.js?v=17"></script>
-  <script src="app.js?v=17"></script>
+  <script src="data.js?v=18"></script>
+  <script src="speech-dna.js?v=18"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>

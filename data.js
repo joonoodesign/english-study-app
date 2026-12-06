@@ -13,34 +13,102 @@ window.BUNDLED_AUDIO_MARKS = {
 
 // v17: 팀 페리스 12문장 어순 해체법 기반 『나만의 12문장 어순 뼈대』 프레임 (번호·구조 고정)
 window.BONES_FRAMEWORK = [
-  { boneNo: 1, boneKey: "state", boneLabel: "상태 be동사", guide: "주어 + be + 형용사/명사 (조동사 금지)" },
-  { boneNo: 2, boneKey: "possess", boneLabel: "소유 's", guide: "명사's + 명사 (조동사 금지)" },
-  { boneNo: 3, boneKey: "give-ab", boneLabel: "4형식 give A B", guide: "주어 + give/send/show 등 + 사람(명사) + 물건, 전치사 to/for 금지" },
-  { boneNo: 4, boneKey: "give-him", boneLabel: "대명사 give him B", guide: "주어 + 동사 + him/her/them/me/us + 물건, 전치사 to/for 금지" },
-  { boneNo: 5, boneKey: "give-it-to", boneLabel: "3형식 give it to A", guide: "주어(또는 명령문) + 동사 + it/them + to + 사람" },
-  { boneNo: 6, boneKey: "person", boneLabel: "주어·목적어 인칭변화", guide: "한 문장 안에 주격(I/she/they)과 목적격(me/her/them)이 함께 바뀌어 등장" },
-  { boneNo: 7, boneKey: "question", boneLabel: "의문문 도치", guide: "be/do가 주어 앞 + 물음표" },
-  { boneNo: 8, boneKey: "plural", boneLabel: "복수형·수일치", guide: "복수 명사 + are/were/have" },
-  { boneNo: 9, boneKey: "negative", boneLabel: "부정 don't/didn't", guide: "don't / doesn't / didn't" },
-  { boneNo: 10, boneKey: "cant", boneLabel: "능력부정 can't", guide: "can't" },
-  { boneNo: 11, boneKey: "must-want", boneLabel: "의무·희망 must/want to", guide: "must / have to / want to" },
-  { boneNo: 12, boneKey: "future", boneLabel: "미래 going to/will", guide: "be going to / will" }
+  { boneNo: 1, boneKey: "state", boneLabel: "상태 be동사", guide: "주어 + be + 형용사/명사 (조동사 금지)", koTip: "💡 상태 말하기: 한국어는 동사가 맨 끝이지만, 영어는 '주어 → be동사 → 상태' 순서로 바로 말해요." },
+  { boneNo: 2, boneKey: "possess", boneLabel: "소유 's", guide: "명사's + 명사 (조동사 금지)", koTip: "💡 소유: 한국어 '~의'처럼 영어도 '주인's + 물건' 순서가 똑같아요. '의' 자리에 's만 붙이면 끝!" },
+  { boneNo: 3, boneKey: "give-ab", boneLabel: "4형식 give A B", guide: "주어 + give/send/show 등 + 사람(명사) + 물건, 전치사 to/for 금지", koTip: "💡 영어는 동작 먼저! '주다 → 누구에게 → 무엇을' 순서로, to 없이 사람과 물건을 나란히 말해요." },
+  { boneNo: 4, boneKey: "give-him", boneLabel: "대명사 give him B", guide: "주어 + 동사 + him/her/them/me/us + 물건, 전치사 to/for 금지", koTip: "💡 받는 사람이 him·her·me 같은 짧은 대명사면 동사 바로 뒤에 쏙! 물건은 그다음에 말해요." },
+  { boneNo: 5, boneKey: "give-it-to", boneLabel: "3형식 give it to A", guide: "주어(또는 명령문) + 동사 + it/them + to + 사람", koTip: "💡 물건이 it·them 같은 대명사면 순서가 바뀌어요. '동사 + it + to + 사람' — 받는 사람을 to 뒤로 보내요." },
+  { boneNo: 6, boneKey: "person", boneLabel: "주어·목적어 인칭변화", guide: "한 문장 안에 주격(I/she/they)과 목적격(me/her/them)이 함께 바뀌어 등장", koTip: "💡 한국어는 조사(가/에게)만 바뀌지만, 영어는 단어 자체가 바뀌어요. 주어 자리 I·she ↔ 목적어 자리 me·her!" },
+  { boneNo: 7, boneKey: "question", boneLabel: "의문문 도치", guide: "be/do가 주어 앞 + 물음표", koTip: "💡 질문은 Is·Do·Did를 맨 앞으로! 한국어처럼 끝만 올려서는 질문이 되지 않아요." },
+  { boneNo: 8, boneKey: "plural", boneLabel: "복수형·수일치", guide: "복수 명사 + are/were/have", koTip: "💡 한국어는 '들'을 자주 빼지만, 영어는 2개 이상이면 꼭 -s를 붙이고 동사도 are·were로 숫자를 맞춰요." },
+  { boneNo: 9, boneKey: "negative", boneLabel: "부정 don't/didn't", guide: "don't / doesn't / didn't", koTip: "💡 한국어는 '안 했어요'처럼 부정이 끝에 오지만, 영어는 '주어 → don't·didn't → 동사' 순서로 먼저 부정해요." },
+  { boneNo: 10, boneKey: "cant", boneLabel: "능력부정 can't", guide: "can't", koTip: "💡 '못 해요'는 동사 앞에 can't만 붙이면 끝! '주어 → can't → 동사' 순서예요." },
+  { boneNo: 11, boneKey: "must-want", boneLabel: "의무·희망 must/want to", guide: "must / have to / want to", koTip: "💡 '~하고 싶다·해야 한다'는 마음을 먼저 말해요. '주어 → want to·have to → 동사' 순서!" },
+  { boneNo: 12, boneKey: "future", boneLabel: "미래 going to/will", guide: "be going to / will", koTip: "💡 미래는 '주어 → will·going to → 동사' 순서, 내일·다음 주 같은 시간은 문장 맨 뒤에 붙여요." }
 ];
 
 // 처음부터 바로 학습·재생 가능한 실용 직장·일상 기본 12문장
 window.DEFAULT_12_BONES = [
-  { boneNo: 1, en: "The new design is really clean.", ko: "새 디자인이 정말 깔끔해요." },
-  { boneNo: 2, en: "This is my manager's laptop.", ko: "이건 우리 팀장님 노트북이에요." },
-  { boneNo: 3, en: "I gave the client the final draft.", ko: "고객에게 최종 시안을 줬어요." },
-  { boneNo: 4, en: "I sent him the file this morning.", ko: "오늘 아침에 그에게 파일을 보냈어요." },
-  { boneNo: 5, en: "Please give it to the designer.", ko: "그걸 디자이너에게 전해 주세요." },
-  { boneNo: 6, en: "She called me, and I called her back.", ko: "그녀가 내게 전화했고, 내가 다시 걸었어요." },
-  { boneNo: 7, en: "Is the meeting at three today?", ko: "오늘 회의가 3시인가요?" },
-  { boneNo: 8, en: "The samples are on your desk.", ko: "샘플들은 책상 위에 있어요." },
-  { boneNo: 9, en: "I didn't get your email yesterday.", ko: "어제 메일을 못 받았어요." },
-  { boneNo: 10, en: "I can't make it to lunch today.", ko: "오늘 점심에 못 갈 것 같아요." },
-  { boneNo: 11, en: "I want to finish this before I go home.", ko: "퇴근 전에 이거 끝내고 싶어요." },
-  { boneNo: 12, en: "I'm going to call you tomorrow morning.", ko: "내일 아침에 전화드릴게요." }
+  { boneNo: 1, en: "The new design is really clean.", ko: "새 디자인이 정말 깔끔해요.", koTip: "💡 한국어는 '디자인이 깔끔해요'처럼 동사가 맨 끝이지만, 영어는 '디자인은 → 이다(is) → 깔끔한' 순서! 주어 바로 뒤에 be동사를 붙여요." },
+  { boneNo: 2, en: "This is my manager's laptop.", ko: "이건 우리 팀장님 노트북이에요.", koTip: "💡 '팀장님의 노트북'처럼 영어도 '주인's + 물건' 순서는 한국어와 같아요. '의' 자리에 's만 붙이면 끝!" },
+  { boneNo: 3, en: "I gave the client the final draft.", ko: "고객에게 최종 시안을 줬어요.", koTip: "💡 한국어는 '고객에게 시안을 줬다'지만, 영어는 동작 먼저! '줬다(gave) → 누구에게(the client) → 무엇을(the final draft)' 순서로 to 없이 말해요." },
+  { boneNo: 4, en: "I sent him the file this morning.", ko: "오늘 아침에 그에게 파일을 보냈어요.", koTip: "💡 받는 사람이 him 같은 짧은 대명사면 동사 바로 뒤에 쏙! '보냈다(sent) → 그에게(him) → 파일을(the file)' 순서, 시간은 맨 뒤예요." },
+  { boneNo: 5, en: "Please give it to the designer.", ko: "그걸 디자이너에게 전해 주세요.", koTip: "💡 물건이 '그것(it)'처럼 짧으면 순서가 바뀌어요. 'give it → to 사람'으로 물건 먼저, 받는 사람은 to 뒤로! (give the designer it ✗)" },
+  { boneNo: 6, en: "She called me, and I called her back.", ko: "그녀가 내게 전화했고, 내가 다시 걸었어요.", koTip: "💡 한국어는 '그녀가 / 그녀에게'처럼 조사만 바뀌지만, 영어는 단어가 바뀌어요. 주어 she ↔ 목적어 her, 주어 I ↔ 목적어 me!" },
+  { boneNo: 7, en: "Is the meeting at three today?", ko: "오늘 회의가 3시인가요?", koTip: "💡 한국어는 끝만 올려 '~인가요?'지만, 영어는 Is를 맨 앞으로 끌어와야 질문이 돼요. '이에요?(Is) → 회의가 → 3시에' 순서!" },
+  { boneNo: 8, en: "The samples are on your desk.", ko: "샘플들은 책상 위에 있어요.", koTip: "💡 한국어는 '샘플들'의 '들'을 자주 빼지만, 영어는 2개 이상이면 꼭 samples처럼 -s를 붙이고 동사도 is 대신 are로 맞춰요." },
+  { boneNo: 9, en: "I didn't get your email yesterday.", ko: "어제 메일을 못 받았어요.", koTip: "💡 한국어는 '못 받았어요'처럼 부정이 끝에 오지만, 영어는 '나는 → 안 했다(didn't) → 받다(get)' 순서로 부정부터 먼저 말해요." },
+  { boneNo: 10, en: "I can't make it to lunch today.", ko: "오늘 점심에 못 갈 것 같아요.", koTip: "💡 '못 가요'는 동사 앞에 can't만 붙이면 끝! '나는 → 못(can't) → 해내다(make it) → 점심에' 순서로 말해요." },
+  { boneNo: 11, en: "I want to finish this before I go home.", ko: "퇴근 전에 이거 끝내고 싶어요.", koTip: "💡 한국어는 '끝내고 싶어요'처럼 마음이 끝에 오지만, 영어는 '원해요(want to) → 끝내기(finish) → 이거' 순서로 마음부터 말해요." },
+  { boneNo: 12, en: "I'm going to call you tomorrow morning.", ko: "내일 아침에 전화드릴게요.", koTip: "💡 한국어는 '내일 아침에'를 앞에 두지만, 영어는 '전화할 거예요(going to call) → 당신에게(you) → 내일 아침에' 순서로 시간을 맨 뒤에 붙여요." }
+];
+
+// v18: ⚡ 원어민 만능동사 6개 — 원어민 머릿속 한국어 핵심 그림
+window.POWER_VERBS_GUIDE = [
+  {
+    verb: "GET",
+    emoji: "🎯",
+    core: "없던 물건·상태를 '얻게 되다 · 도달하다'",
+    desc: "받다(receive) · 도착하다(arrive) · 이해하다(understand) · 끝내다(finish) 대신 모두 GET 하나로 해결! '없던 것 → 있게 되는' 변화가 보이면 GET을 떠올리세요.",
+    examples: "get an email (메일을 받다) · get there (도착하다) · I get it (이해했어) · get it done (끝내다)"
+  },
+  {
+    verb: "TAKE",
+    emoji: "🤲",
+    core: "앞에 있는 것을 '내 쪽으로 가져와 잡다 · 쓰다'",
+    desc: "검토하다(review) · 쉬다(rest) · (시간이) 걸리다(require) · (택시를) 타다 대신 TAKE! 손을 뻗어 내 쪽으로 가져가는 그림이에요.",
+    examples: "take a look (한번 보다) · take a break (쉬다) · take a taxi (택시 타다) · It takes 10 minutes (10분 걸려요)"
+  },
+  {
+    verb: "MAKE",
+    emoji: "🛠️",
+    core: "없던 것을 내 손으로 '만들어 내다'",
+    desc: "결정하다(decide) · 참석하다(attend) · 시간을 내다 · 성공하다(succeed) 대신 MAKE! 결과물이나 변화가 '새로 생겨나는' 그림이면 MAKE예요.",
+    examples: "make a decision (결정하다) · make it (해내다·시간 맞춰 가다) · make time (시간을 내다) · make a call (전화하다)"
+  },
+  {
+    verb: "PUT",
+    emoji: "📦",
+    core: "무엇을 어떤 '자리 · 상태에 놓다'",
+    desc: "연기하다(postpone) · 보류하다(suspend) · 입다(wear) · 정리하다(organize) 대신 PUT! 물건을 어딘가에 쿡 놓는 그림에 on·off·away 같은 방향어로 뜻이 완성돼요.",
+    examples: "put it off (미루다) · put it on hold (보류하다) · put on (입다) · put together (모아서 만들다)"
+  },
+  {
+    verb: "GIVE",
+    emoji: "🎁",
+    core: "내 것을 상대에게 '건네주다' — 시간 · 생각 · 도움까지",
+    desc: "연락하다(contact) · 시도하다(attempt) · 돕다(assist) · 알려주다(inform) 대신 GIVE! '나 → 너' 방향으로 무언가 넘어가는 그림이에요.",
+    examples: "give me a call (전화 줘) · give it a try (한번 해 봐) · give me a hand (도와줘) · give you an update (소식을 알려주다)"
+  },
+  {
+    verb: "KEEP",
+    emoji: "🔒",
+    core: "지금 상태를 '놓지 않고 쭉 유지하다'",
+    desc: "계속하다(continue) · 유지하다(maintain) · 보관하다(store) · 수시로 알려주다 대신 KEEP! 손에 쥔 것을 놓지 않고 계속 붙잡고 있는 그림이에요.",
+    examples: "keep going (계속하다) · keep in touch (연락하고 지내다) · keep me posted (계속 알려줘) · keep it (가지다·보관하다)"
+  }
+];
+
+// v18: ⚡ 만능동사 실전 치환 기본 18문장 (동사당 3문장) — koTip = 왜 어려운 단어 대신 이 동사인지 한국어 해설
+window.DEFAULT_POWER_VERBS_DRILL = [
+  { verb: "GET", en: "I got your email this morning.", ko: "오늘 아침에 메일 받았어요.", koTip: "💡 '받다'라고 하면 receive가 떠오르지만, 원어민은 '내 손에 들어오게 됐다'는 그림으로 got을 써요. 메일·문자·택배 받을 때 전부 get!" },
+  { verb: "GET", en: "We finally got the job done.", ko: "드디어 그 일을 끝냈어요.", koTip: "💡 한국인은 '완료하다(complete)'를 떠올리지만, 원어민은 'get + 일 + done(해치워진 상태로 만들다)'으로 훨씬 쉽게 말해요!" },
+  { verb: "GET", en: "What time did you get to the office?", ko: "사무실에 몇 시에 도착했어요?", koTip: "💡 '도착하다(arrive at)' 대신 'get to + 장소' = '그곳에 닿게 되다'. get home(집에 도착), get there(거기 도착)처럼 짧게 말해요." },
+  { verb: "TAKE", en: "Could you take a look at this draft?", ko: "이 시안 좀 봐 주실래요?", koTip: "💡 '검토하다(review)'는 딱딱해요. 원어민은 '한 번 봄(a look)을 가져가다' = take a look at으로 부드럽게 부탁해요." },
+  { verb: "TAKE", en: "It takes about two days to print.", ko: "인쇄하는 데 이틀 정도 걸려요.", koTip: "💡 한국어는 '이틀이 걸린다'지만, 영어는 'It(그 일)이 시간을 가져간다'는 그림! 'It takes + 시간 + to 동사' 공식으로 외워요." },
+  { verb: "TAKE", en: "Let's take a short break.", ko: "잠깐 쉬었다 해요.", koTip: "💡 '휴식하다(rest)' 대신 '짧은 휴식(a break)을 집어 들자' = take a break. 커피 한 잔 할 때 바로 나오는 말이에요." },
+  { verb: "MAKE", en: "I can't make it to the meeting today.", ko: "오늘 회의에 못 갈 것 같아요.", koTip: "💡 '참석하다(attend)' 대신 make it = '(시간 맞춰) 해내다 · 가다'. 못 가면 can't make it 한마디로 끝!" },
+  { verb: "MAKE", en: "Let's make a decision by Friday.", ko: "금요일까지 결정해요.", koTip: "💡 decide도 되지만, 원어민은 '결정을 만들어 내다' = make a decision을 즐겨 써요. make a plan(계획 세우기)도 같은 그림이에요." },
+  { verb: "MAKE", en: "Can you make time for a quick call?", ko: "잠깐 통화할 시간 내 줄 수 있어요?", koTip: "💡 '시간을 내다'는 영어로 옮기기 어렵죠? 없던 시간을 '만들어 내다' = make time. 바쁜 사람에게 부탁할 때 딱이에요." },
+  { verb: "PUT", en: "Let's put the meeting off until Monday.", ko: "회의를 월요일로 미뤄요.", koTip: "💡 '연기하다(postpone)' 대신 put ~ off = '저 멀리(off) 놓아두다'. 일정을 뒤로 쓱 밀어 놓는 그림이에요." },
+  { verb: "PUT", en: "Please put the samples on my desk.", ko: "샘플은 제 책상 위에 놓아 주세요.", koTip: "💡 영어는 동작 먼저! '놓아 주세요(put) → 무엇을(the samples) → 어디에(on my desk)' 순서. put은 '어딘가에 놓다'의 기본 동사예요." },
+  { verb: "PUT", en: "We had to put the project on hold.", ko: "그 프로젝트는 잠시 보류해야 했어요.", koTip: "💡 '보류하다(suspend)' 대신 '대기 상태(on hold)에 놓다' = put ~ on hold. 전화 대기(hold)와 같은 그림이라 외우기 쉬워요." },
+  { verb: "GIVE", en: "Give me a call when you're free.", ko: "시간 될 때 전화 주세요.", koTip: "💡 '연락하다(contact)' 대신 '전화 한 통(a call)을 나에게 건네줘' = give me a call. 한국어 '전화 줘'와 그림이 똑같아요!" },
+  { verb: "GIVE", en: "Why don't you give it a try?", ko: "한번 해 보는 게 어때요?", koTip: "💡 '시도하다(attempt)' 대신 '그것에 한 번의 시도(a try)를 건네다' = give it a try. 망설이는 사람을 응원할 때 딱이에요." },
+  { verb: "GIVE", en: "Can you give me a hand with these boxes?", ko: "이 상자들 좀 도와줄래요?", koTip: "💡 '돕다(assist)' 대신 '손(a hand)을 빌려줘' = give me a hand. 무거운 짐 옮길 때 원어민이 가장 먼저 하는 말이에요." },
+  { verb: "KEEP", en: "Please keep me posted on the schedule.", ko: "일정 계속 알려 주세요.", koTip: "💡 '수시로 알려주다(inform)' 대신 keep me posted = '나를 소식 들은 상태로 쭉 유지해 줘'. 거래처와 일할 때 정말 자주 써요." },
+  { verb: "KEEP", en: "Keep going, you're doing great.", ko: "계속해요, 아주 잘하고 있어요.", koTip: "💡 '계속하다(continue)' 대신 'keep + 동사ing' = '그 동작을 놓지 않고 쭉'. keep trying(계속 노력해)처럼 바로 응용돼요." },
+  { verb: "KEEP", en: "Let's keep in touch after the project.", ko: "프로젝트 끝나고도 연락하고 지내요.", koTip: "💡 '연락을 유지하다(maintain contact)' 대신 '닿아 있는 상태(in touch)를 쭉 유지하자' = keep in touch. 헤어질 때 인사로 최고예요." }
 ];
 
 window.CURRICULUM_ROADMAP = {

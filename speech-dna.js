@@ -234,19 +234,30 @@
     ].map((en, i) => ({ boneNo: i + 1, en, ko: "" }));
   }
 
-  function decorateBone(boneNo, en, ko) {
+  // v18: 한국어 코칭 팁 정규화 (공백 정리 · 길이 제한 · 문자열 아니면 "")
+  const MAX_TIP_LEN = 180;
+  function sanitizeTip(raw) {
+    if (typeof raw !== "string") return "";
+    const t = normalizeQuotes(raw).replace(/\s+/g, " ").trim();
+    if (!t) return "";
+    return t.length > MAX_TIP_LEN ? `${t.slice(0, MAX_TIP_LEN - 1)}…` : t;
+  }
+
+  function decorateBone(boneNo, en, ko, koTip) {
     const fw = getBonesFramework()[boneNo - 1] || {};
     return {
       boneNo,
       boneKey: fw.boneKey || `bone-${boneNo}`,
       boneLabel: fw.boneLabel || `뼈대 ${boneNo}`,
       en: String(en || "").replace(/\s+/g, " ").trim(),
-      ko: String(ko || "").replace(/\s+/g, " ").trim()
+      ko: String(ko || "").replace(/\s+/g, " ").trim(),
+      // v18: 문장별 한국어 어순 코칭 (없으면 뼈대 공통 원리 폴백 → v17 저장분도 항상 표시)
+      koTip: sanitizeTip(koTip) || sanitizeTip(fw.koTip)
     };
   }
 
   function buildDefaultBones() {
-    return getDefaultBonesRaw().map((b, i) => decorateBone(i + 1, b.en, b.ko));
+    return getDefaultBonesRaw().map((b, i) => decorateBone(i + 1, b.en, b.ko, b.koTip));
   }
 
   const MODAL_RE = /\b(will|can|could|must|would|should|shall|might|may|won't|can't|cannot)\b|'ll\b/i;
@@ -302,7 +313,7 @@
       const ko = String(item.ko || item.korean || "").replace(/\s+/g, " ").trim();
       if (!en || !ko || en.length > 160) return;
       if (!checkBoneGrammar(no, en)) return;
-      slots[no] = { en, ko };
+      slots[no] = { en, ko, koTip: sanitizeTip(item.koTip || item.tip) };
     });
     const failedNos = [];
     for (let n = 1; n <= 12; n++) {
@@ -315,12 +326,103 @@
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.sentences) || raw.sentences.length !== 12) {
       return null;
     }
-    const sentences = raw.sentences.map((s, i) => decorateBone(i + 1, s && s.en, s && s.ko));
+    const sentences = raw.sentences.map((s, i) => decorateBone(i + 1, s && s.en, s && s.ko, s && s.koTip));
     if (sentences.some((s) => !s.en)) return null;
     return {
       sentences,
       generatedAt: Number(raw.generatedAt) > 0 ? Number(raw.generatedAt) : Date.now(),
       source: raw.source === "ai" ? "ai" : "default",
+      keyword: String(raw.keyword || "").slice(0, 80)
+    };
+  }
+
+  // =========================================================
+  // v18: ⚡ 『원어민 만능동사 6개 마스터』 가이드 · 기본 18문장 · 맞춤 12문장 검증
+  // =========================================================
+  const POWER_VERB_RE = Object.fromEntries(POWER_VERB_FORMS);
+  const PV_CUSTOM_PER_VERB = 2;
+
+  function getPowerVerbsGuide() {
+    const g = window.POWER_VERBS_GUIDE;
+    const list = Array.isArray(g) ? g : [];
+    return POWER_VERB_NAMES.map((verb) => {
+      const found = list.find((x) => x && String(x.verb).toUpperCase() === verb) || {};
+      return {
+        verb,
+        emoji: found.emoji || "⚡",
+        core: String(found.core || ""),
+        desc: String(found.desc || ""),
+        examples: String(found.examples || "")
+      };
+    });
+  }
+
+  function normalizeDrillVerb(raw) {
+    const v = String(raw || "").toUpperCase().replace(/[^A-Z]/g, "");
+    return POWER_VERB_NAMES.includes(v) ? v : "";
+  }
+
+  // 문장 1개 검증: 지정 동사(활용형 포함)가 영어 문장에 실제로 들어 있어야 통과 (거짓 라벨 0건)
+  function sanitizeDrillItem(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const verb = normalizeDrillVerb(raw.verb || raw.powerVerb);
+    const en = normalizeQuotes(raw.en || raw.english || "").replace(/\s+/g, " ").trim();
+    const ko = String(raw.ko || raw.korean || "").replace(/\s+/g, " ").trim();
+    if (!verb || !en || !ko || en.length > 160) return null;
+    if (!POWER_VERB_RE[verb].test(en)) return null;
+    return { verb, en, ko, koTip: sanitizeTip(raw.koTip || raw.tip) };
+  }
+
+  function buildDefaultPowerDrill() {
+    const def = Array.isArray(window.DEFAULT_POWER_VERBS_DRILL) ? window.DEFAULT_POWER_VERBS_DRILL : [];
+    const list = def.map(sanitizeDrillItem).filter(Boolean);
+    if (list.length) return list;
+    // data.js 로드 실패 대비 최소 폴백 (동사당 1문장)
+    return [
+      { verb: "GET", en: "We finally got the job done.", ko: "드디어 그 일을 끝냈어요.", koTip: "" },
+      { verb: "TAKE", en: "Could you take a look at this draft?", ko: "이 시안 좀 봐 주실래요?", koTip: "" },
+      { verb: "MAKE", en: "I can't make it to the meeting today.", ko: "오늘 회의에 못 갈 것 같아요.", koTip: "" },
+      { verb: "PUT", en: "Let's put the meeting off until Monday.", ko: "회의를 월요일로 미뤄요.", koTip: "" },
+      { verb: "GIVE", en: "Give me a call when you're free.", ko: "시간 될 때 전화 주세요.", koTip: "" },
+      { verb: "KEEP", en: "Please keep me posted on the schedule.", ko: "일정 계속 알려 주세요.", koTip: "" }
+    ];
+  }
+
+  // AI 응답 → 동사별 최대 2문장 슬롯 + 부족 동사 목록
+  function validatePowerDrill(res) {
+    const list = Array.isArray(res)
+      ? res
+      : res && Array.isArray(res.sentences)
+      ? res.sentences
+      : res && Array.isArray(res.drill)
+      ? res.drill
+      : [];
+    const byVerb = {};
+    POWER_VERB_NAMES.forEach((v) => { byVerb[v] = []; });
+    const seenEn = new Set();
+    list.forEach((raw) => {
+      const item = sanitizeDrillItem(raw);
+      if (!item) return;
+      const key = item.en.toLowerCase();
+      if (seenEn.has(key) || byVerb[item.verb].length >= PV_CUSTOM_PER_VERB) return;
+      seenEn.add(key);
+      byVerb[item.verb].push(item);
+    });
+    const missing = POWER_VERB_NAMES.reduce(
+      (n, v) => n + Math.max(0, PV_CUSTOM_PER_VERB - byVerb[v].length),
+      0
+    );
+    return { byVerb, missing };
+  }
+
+  function sanitizePowerVerbsStore(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.sentences)) return null;
+    const sentences = raw.sentences.map(sanitizeDrillItem).filter(Boolean).slice(0, 24);
+    if (!sentences.length) return null;
+    return {
+      sentences,
+      generatedAt: Number(raw.generatedAt) > 0 ? Number(raw.generatedAt) : Date.now(),
+      source: "ai",
       keyword: String(raw.keyword || "").slice(0, 80)
     };
   }
@@ -336,6 +438,10 @@
         powerVerbEn: "Could you take a look at the draft and give me your thoughts today?",
         powerVerbs: "TAKE + GIVE",
         advancedEn: "I'd appreciate it if you could review the proof today.",
+        basicTip: "💡 '확인하다 = check'를 그대로 옮긴 가장 쉬운 문장이에요. 정중함은 Please 하나면 충분해요.",
+        naturalTip: "💡 check(검사하다) 대신 take a look at(한번 봐 주다)을 쓰면 '좀 봐 주실래요?'처럼 훨씬 부드러워져요.",
+        powerVerbTip: "💡 어려운 단어 review 대신 '슬쩍 보다(take a look)'와 '생각을 건네다(give thoughts)'를 써서 입에서 바로 나오게 바꿨어요.",
+        advancedTip: "💡 I'd appreciate it if ~ 는 '~해 주시면 감사하겠습니다'라는 격식체예요. 거래처 메일에 딱이에요.",
         patternKey: "polite-request-check",
         patternLabel: "정중한 확인·검토 요청 (Could you take a look at ~?)",
         coreFrame: "Could you take a look at ~?",
@@ -359,6 +465,10 @@
         powerVerbEn: "I'm so glad we got the urgent job done so fast.",
         powerVerbs: "GET",
         advancedEn: "Thankfully, we managed to get the urgent matter sorted out ahead of schedule.",
+        basicTip: "💡 '다행이다 = glad', '끝나다 = finished'를 그대로 이어 붙인 기본형이에요. 뜻은 100% 통해요.",
+        naturalTip: "💡 What a relief! 는 '휴, 다행이다!'를 한 방에 말하는 원어민 감탄사예요. wrap up은 '마무리하다'예요.",
+        powerVerbTip: "💡 '완료하다(complete)' 대신 'get + 일 + done(해치워진 상태로 만들다)'으로 훨씬 쉽게 말했어요.",
+        advancedTip: "💡 managed to(가까스로 해내다)와 ahead of schedule(예정보다 일찍)로 성취감을 세련되게 전해요.",
         patternKey: "relief-glad-that",
         patternLabel: "안도·다행 표현 (What a relief that ~)",
         coreFrame: "What a relief that ~",
@@ -382,6 +492,10 @@
         powerVerbEn: "Can you make time for a quick call at 3 PM today?",
         powerVerbs: "MAKE",
         advancedEn: "Would you have a few minutes to hop on a quick call at 3 PM today?",
+        basicTip: "💡 '통화하다 = talk on the phone'을 그대로 옮긴 기본형이에요. 뜻은 충분히 통해요.",
+        naturalTip: "💡 '가능하세요?'는 available보다 Are you free for ~? 가 훨씬 일상적이에요. a quick call = 잠깐 통화.",
+        powerVerbTip: "💡 '시간을 내다'를 어려운 단어 없이 make time(없던 시간을 만들어 내다)으로 쉽게 바꿨어요.",
+        advancedTip: "💡 Would you have a few minutes ~? 는 상대를 배려하는 정중한 질문, hop on a call은 '잠깐 통화에 들어오다'예요.",
         patternKey: "schedule-availability-ask",
         patternLabel: "시간·일정 가능 여부 묻기 (Are you free for ~?)",
         coreFrame: "Are you free for ~?",
@@ -492,6 +606,11 @@
       advancedEn: advancedEn || naturalEn || basicEn,
       powerVerbEn,
       powerVerbs,
+      // v18: 4단계 한국어 친절 해설 (없으면 "" → UI에서 생략)
+      basicTip: sanitizeTip(raw.basicTip),
+      naturalTip: sanitizeTip(raw.naturalTip),
+      powerVerbTip: powerVerbEn ? sanitizeTip(raw.powerVerbTip) : "",
+      advancedTip: sanitizeTip(raw.advancedTip),
       patternKey,
       patternLabel,
       coreFrame,
@@ -518,16 +637,27 @@
   const STORE_VERSION = 2;
 
   // v17: v1(v15/v16) 시드 엔트리에 만능동사 필드만 보강 (사용자 누적값 count·lastUsedAt 보존)
+  // v18: 시드 3개의 한국어 해설(4단계 tip)도 비어 있을 때만 보강
+  const TIP_FIELDS = ["basicTip", "naturalTip", "powerVerbTip", "advancedTip"];
   function migrateSeedPowerVerbs(entries) {
     const seedMap = new Map(buildSeedEntries().map((s) => [s.id, s]));
     let changed = false;
     entries.forEach((e) => {
       const tpl = seedMap.get(e.id);
-      if (tpl && !e.powerVerbEn && tpl.powerVerbEn) {
+      if (!tpl) return;
+      if (!e.powerVerbEn && tpl.powerVerbEn) {
         e.powerVerbEn = tpl.powerVerbEn;
         e.powerVerbs = normalizePowerVerbs(tpl.powerVerbs, tpl.powerVerbEn);
         changed = true;
       }
+      // 문장이 템플릿과 같을 때만 팁 보강 (사용자가 바꾼 문장에 엉뚱한 해설 0건)
+      const sameText = { basicTip: "basicEn", naturalTip: "naturalEn", powerVerbTip: "powerVerbEn", advancedTip: "advancedEn" };
+      TIP_FIELDS.forEach((f) => {
+        if (!e[f] && tpl[f] && e[sameText[f]] === tpl[sameText[f]]) {
+          e[f] = tpl[f];
+          changed = true;
+        }
+      });
     });
     return changed;
   }
@@ -567,11 +697,14 @@
         .map((item, idx) => sanitizeEntry(item, idx))
         .filter(Boolean);
       const bones = sanitizeBonesStore(parsed && parsed.bones);
+      // v18: ⚡ 만능동사 맞춤 문장 (v17 이하 데이터는 없음 → null = 기본 18문장)
+      const powerVerbs = sanitizePowerVerbsStore(parsed && parsed.powerVerbs);
       const loaded = {
         version: STORE_VERSION,
         seeded: true,
         entries,
-        bones
+        bones,
+        powerVerbs
       };
 
       const migrated = migrateSeedPowerVerbs(entries);
@@ -597,7 +730,8 @@
           version: STORE_VERSION,
           seeded: true,
           entries: storeObj.entries || [],
-          bones: storeObj.bones || null
+          bones: storeObj.bones || null,
+          powerVerbs: storeObj.powerVerbs || null
         })
       );
     } catch (err) {
@@ -847,14 +981,22 @@ ${existingPatternHint}
    ["일상·인사", "업무·요청", "일정·약속", "감정·생각", "식사·카페", "가족·가정", "쇼핑·이동"]
 8. note: 원어민이 이 표현을 쓸 때의 뉘앙스나 실전 팁 한국어 1줄 (65자 이내).
 9. vocab: 이 문장에서 꼭 외워둘 핵심 어휘·구동사 2~3개 배열 (형식: ["영어표현 (한국어 뜻)", ...]).
+10. basicTip / naturalTip / powerVerbTip / advancedTip: 각 영어 문장 바로 아래에 보여줄 중학생도 고개가 끄덕여지는 친절한 한국어 해설 1문장씩 (각 70자 이내, "💡 "로 시작).
+   - 문법 용어(4형식·분사 등) 대신 "한국어는 ~지만 영어는 ~ 순서", "어려운 단어 A 대신 쉬운 B를 썼어요"처럼 왜 이렇게 말하는지 쉬운 말로 설명하세요.
+   - powerVerbTip은 반드시 "어려운 단어(review/complete 등) 대신 어떤 만능동사 표현을 어떤 그림으로 썼는지"를 설명하세요.
+   - 예) powerVerbTip: "💡 어려운 단어 review 대신 '슬쩍 보다(take a look)'와 '생각을 건네다(give thoughts)'를 써서 입에서 바로 나오게 바꿨어요."
 
 반드시 아래 JSON 형식으로만 응답하세요:
 {
   "basicEn": "...",
+  "basicTip": "💡 ...",
   "naturalEn": "...",
+  "naturalTip": "💡 ...",
   "powerVerbEn": "...",
   "powerVerbs": "TAKE + GIVE",
+  "powerVerbTip": "💡 ...",
   "advancedEn": "...",
+  "advancedTip": "💡 ...",
   "patternKey": "...",
   "patternLabel": "...",
   "coreFrame": "...",
@@ -912,6 +1054,10 @@ ${existingPatternHint}
         powerVerbEn: res.powerVerbEn,
         powerVerbs: res.powerVerbs,
         advancedEn: res.advancedEn,
+        basicTip: res.basicTip,
+        naturalTip: res.naturalTip,
+        powerVerbTip: res.powerVerbTip,
+        advancedTip: res.advancedTip,
         patternKey,
         patternLabel,
         coreFrame,
@@ -1006,43 +1152,67 @@ ${existingPatternHint}
 
   // =========================================================
   // v17: 레거시 엔트리 ⚡만능동사 버전 lazy 업그레이드 (엔트리별 1회)
+  // v18: 한국어 4단계 해설(tip) 누락분도 같은 1회 호출로 보강
+  //      (기존 powerVerbEn은 절대 덮어쓰지 않음 → 기캐싱 TTS 키 보존)
   // =========================================================
   const powerUpgradeInFlight = new Map(); // id -> Promise
 
+  function entryNeedsCoaching(e) {
+    if (!e) return false;
+    if (!e.powerVerbEn) return true;
+    return TIP_FIELDS.some((f) => !e[f]);
+  }
+
   function needsPowerVerbUpgrade(id) {
     const target = store.entries.find((e) => e.id === id);
-    return !!target && !target.powerVerbEn && !powerUpgradeInFlight.has(id);
+    return !!target && entryNeedsCoaching(target) && !powerUpgradeInFlight.has(id);
   }
 
   function upgradeEntryPowerVerb(id, callGeminiJsonFn) {
     if (powerUpgradeInFlight.has(id)) return powerUpgradeInFlight.get(id);
     const target = store.entries.find((e) => e.id === id);
     if (!target) return Promise.resolve(null);
-    if (target.powerVerbEn) return Promise.resolve(cloneEntry(target));
+    if (!entryNeedsCoaching(target)) return Promise.resolve(cloneEntry(target));
 
     const caller =
       typeof callGeminiJsonFn === "function" ? callGeminiJsonFn : defaultCallGeminiJson;
+    const hasPower = !!target.powerVerbEn;
     const prompt = `
-당신은 원어민 만능 동사 6개(get, take, make, put, give, keep)로 어려운 영어를 쉽게 돌려 말하게 해주는 스피킹 코치입니다.
+당신은 원어민 만능 동사 6개(get, take, make, put, give, keep)로 어려운 영어를 쉽게 돌려 말하게 해주고, 중학생도 이해하는 친절한 한국어 해설을 붙여주는 스피킹 코치입니다.
 [한국어 원문]: "${target.ko}"
-[원어민 표현]: "${target.naturalEn}"
-[기본 표현]: "${target.basicEn}"
-규칙: 만능 동사 6개 중 1~2개를 핵심 동사로 써서, 어려운 한자어식 단어 없이 중학생 단어로 쉽게 돌려 말한 자연스러운 영어 1문장(A2~B1)을 만드세요.
-위 원어민·기본 표현과 똑같은 문장은 금지이며 get ~ done, make it, take a look, keep ~ing, give ~ a try, put ~ off 같은 구동사·관용구를 활용하세요.
-반드시 JSON만: {"powerVerbEn": "...", "powerVerbs": "TAKE + GIVE"}
+[1단계 기본 표현 basicEn]: "${target.basicEn}"
+[2단계 원어민 표현 naturalEn]: "${target.naturalEn}"
+${hasPower ? `[⚡만능동사 표현 powerVerbEn — 이 문장을 그대로 사용]: "${target.powerVerbEn}"` : "[⚡만능동사 표현 powerVerbEn]: (없음 — 새로 만드세요)"}
+[3단계 고급 표현 advancedEn]: "${target.advancedEn}"
+규칙:
+${hasPower ? "- powerVerbEn은 위 문장을 글자 그대로 돌려주세요." : "- powerVerbEn: 만능 동사 6개 중 1~2개를 핵심 동사로 써서, 어려운 한자어식 단어 없이 중학생 단어로 쉽게 돌려 말한 자연스러운 영어 1문장(A2~B1). 위 표현들과 똑같은 문장 금지, get ~ done, make it, take a look, keep ~ing, give ~ a try, put ~ off 같은 구동사 활용."}
+- basicTip/naturalTip/powerVerbTip/advancedTip: 각 문장 아래 보여줄 친절한 한국어 해설 1문장씩(각 70자 이내, "💡 "로 시작). 문법 용어 대신 "한국어는 ~지만 영어는 ~ 순서", "어려운 단어 A 대신 쉬운 B"처럼 왜 이렇게 말하는지 설명. powerVerbTip은 어려운 단어 대신 어떤 만능동사 표현을 어떤 그림으로 썼는지 설명.
+반드시 JSON만: {"powerVerbEn": "...", "powerVerbs": "TAKE + GIVE", "basicTip": "💡 ...", "naturalTip": "💡 ...", "powerVerbTip": "💡 ...", "advancedTip": "💡 ..."}
 `.trim();
 
     const p = Promise.resolve()
       .then(() => caller(prompt))
       .then((res) => {
-        const en = normalizeQuotes(res && res.powerVerbEn).replace(/\s+/g, " ").trim();
         const live = store.entries.find((e) => e.id === id);
-        if (!en || !live) return live ? cloneEntry(live) : null;
+        if (!live || !res || typeof res !== "object") return live ? cloneEntry(live) : null;
+        let changed = false;
         if (!live.powerVerbEn) {
-          live.powerVerbEn = en;
-          live.powerVerbs = normalizePowerVerbs(res.powerVerbs, en);
-          saveStore(store);
+          const en = normalizeQuotes(res.powerVerbEn).replace(/\s+/g, " ").trim();
+          if (en) {
+            live.powerVerbEn = en;
+            live.powerVerbs = normalizePowerVerbs(res.powerVerbs, en);
+            changed = true;
+          }
         }
+        TIP_FIELDS.forEach((f) => {
+          if (f === "powerVerbTip" && !live.powerVerbEn) return;
+          const tip = sanitizeTip(res[f]);
+          if (!live[f] && tip) {
+            live[f] = tip;
+            changed = true;
+          }
+        });
+        if (changed) saveStore(store);
         return cloneEntry(live);
       })
       .finally(() => {
@@ -1129,9 +1299,10 @@ ${material.sentenceLines}
 - 각 문장 5~12단어, A2~B1, 실제 직장·일상에서 바로 쓰는 자연스러운 말. ko는 자연스러운 한국어 해석.
 - 3·4번은 전치사 to/for를 절대 쓰지 말고 '사람 + 물건' 순서로만 쓰세요. 5번은 반드시 'it/them + to + 사람' 구조입니다.
 - 1~9번(7번 의문문, 9번 don't/didn't 제외)에는 will/can/must/would 등 조동사를 쓰지 마세요. 7번은 be/do 도치 + 물음표, 9번은 don't/doesn't/didn't만 사용하세요.
+- koTip: 각 문장마다 중학생도 무릎을 탁 치는 한국어 어순 비교 설명 1문장(80자 이내, "💡 "로 시작). 문법 용어 대신 그 문장의 실제 단어로 "한국어는 '~'지만, 영어는 '동사(gave) → 누구에게(the client) → 무엇을(the draft)' 순서"처럼 설명하세요.
 
 반드시 JSON만 응답하세요:
-{"sentences":[{"boneNo":1,"en":"...","ko":"..."}, ... boneNo 1~12 순서대로 정확히 12개]}
+{"sentences":[{"boneNo":1,"en":"...","ko":"...","koTip":"💡 ..."}, ... boneNo 1~12 순서대로 정확히 12개]}
 `.trim();
   }
 
@@ -1161,7 +1332,7 @@ ${material.sentenceLines}
     const sentences = [];
     for (let n = 1; n <= 12; n++) {
       const slot = best.slots[n];
-      sentences.push(slot ? decorateBone(n, slot.en, slot.ko) : defaults[n - 1]);
+      sentences.push(slot ? decorateBone(n, slot.en, slot.ko, slot.koTip) : defaults[n - 1]);
     }
     store.bones = {
       sentences,
@@ -1171,6 +1342,107 @@ ${material.sentenceLines}
     };
     saveStore(store);
     return { ...getMyBones(), replacedNos: best.failedNos.slice() };
+  }
+
+  // =========================================================
+  // v18: ⚡ 『원어민 만능동사 6개 마스터』 조회 · AI 맞춤 12문장 생성 · 초기화
+  // =========================================================
+  function getPowerVerbsDrill() {
+    if (store.powerVerbs && Array.isArray(store.powerVerbs.sentences) && store.powerVerbs.sentences.length) {
+      return {
+        sentences: store.powerVerbs.sentences.map((s) => ({ ...s })),
+        isCustom: true,
+        generatedAt: store.powerVerbs.generatedAt || 0,
+        keyword: store.powerVerbs.keyword || ""
+      };
+    }
+    return { sentences: buildDefaultPowerDrill(), isCustom: false, generatedAt: 0, keyword: "" };
+  }
+
+  function resetPowerVerbsDrill() {
+    store.powerVerbs = null;
+    saveStore(store);
+    return getPowerVerbsDrill();
+  }
+
+  function buildPowerVerbsPrompt(material) {
+    const guideLines = getPowerVerbsGuide()
+      .map((g) => `- ${g.verb}: ${g.core} (예: ${g.examples})`)
+      .join("\n");
+    return `
+당신은 한국인 초보 학습자가 어려운 단어 대신 원어민 만능동사 6개(GET·TAKE·MAKE·PUT·GIVE·KEEP)로 쉽게 말하도록 돕는 스피킹 코치입니다.
+[학습자 재료]의 실제 상황·단어를 넣어, 6개 동사별로 정확히 2문장씩 총 12문장의 '내 말 만능동사 치환 문장'을 만드세요.
+
+[만능동사 6개 핵심 그림]
+${guideLines}
+
+[학습자 재료]
+- 말버릇 요약: ${material.summary}
+- 자주 한 말:
+${material.sentenceLines}
+- 핵심 어휘: ${material.vocabLine}
+- 꼭 넣고 싶은 키워드: ${material.keyword || "(없음)"}
+
+[규칙]
+- verb: "GET" | "TAKE" | "MAKE" | "PUT" | "GIVE" | "KEEP" 중 하나 (대문자). 각 동사 정확히 2문장.
+- en: 그 동사(활용형 got/took/made/kept 등 포함)를 핵심 동사로 쓴 5~12단어 자연스러운 실전 영어 1문장(A2~B1). review/complete/postpone/receive/attend 같은 어려운 단어는 쓰지 마세요.
+- ko: 자연스러운 한국어 뜻.
+- koTip: 중학생도 고개가 끄덕이는 한국어 치환 공식 설명 1문장(80자 이내, "💡 "로 시작).
+  형식 예) "💡 한국인은 '마무리하다(complete)'를 떠올리지만, 원어민은 get + 일 + done(해치워진 상태로 만들다)으로 훨씬 쉽게 말해요!"
+
+반드시 JSON만 응답하세요:
+{"sentences":[{"verb":"GET","en":"...","ko":"...","koTip":"💡 ..."}, ... GET 2 → TAKE 2 → MAKE 2 → PUT 2 → GIVE 2 → KEEP 2 순서로 정확히 12개]}
+`.trim();
+  }
+
+  async function regeneratePowerVerbsDrill(keyword, callGeminiJsonFn) {
+    const caller =
+      typeof callGeminiJsonFn === "function" ? callGeminiJsonFn : defaultCallGeminiJson;
+    // 신규 사용자(비시드 0개 + 키워드 없음)도 시드 3문장 + 기본 직장·일상 재료로 폴백 (bones와 동일)
+    const material = buildBonesMaterial(keyword);
+    const prompt = buildPowerVerbsPrompt(material);
+
+    let best = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await caller(prompt);
+        const checked = validatePowerDrill(res);
+        if (!best || checked.missing < best.missing) best = checked;
+        if (best.missing <= 2) break;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    const totalSlots = POWER_VERB_NAMES.length * PV_CUSTOM_PER_VERB;
+    if (!best || best.missing >= totalSlots / 2) {
+      throw lastErr || new Error("만능동사 맞춤 문장 생성에 실패했습니다. 다시 시도해 주세요.");
+    }
+
+    // 부족 슬롯은 같은 동사의 기본 문장으로 채움 (동사별 2문장 보장)
+    const defaults = buildDefaultPowerDrill();
+    const sentences = [];
+    const filledVerbs = [];
+    POWER_VERB_NAMES.forEach((verb) => {
+      const got = best.byVerb[verb].slice();
+      const pool = defaults.filter(
+        (d) => d.verb === verb && !got.some((g) => g.en.toLowerCase() === d.en.toLowerCase())
+      );
+      while (got.length < PV_CUSTOM_PER_VERB && pool.length) {
+        got.push({ ...pool.shift() });
+        if (!filledVerbs.includes(verb)) filledVerbs.push(verb);
+      }
+      got.forEach((s) => sentences.push(s));
+    });
+
+    store.powerVerbs = {
+      sentences,
+      generatedAt: Date.now(),
+      source: "ai",
+      keyword: material.keyword
+    };
+    saveStore(store);
+    return { ...getPowerVerbsDrill(), filledVerbs };
   }
 
   // =========================================================
@@ -1563,7 +1835,10 @@ ${material.sentenceLines}
       seeded: true,
       exportedAt: Date.now(),
       entries: store.entries.map(cloneEntry),
-      bones: store.bones ? { ...store.bones, sentences: store.bones.sentences.map((s) => ({ ...s })) } : null
+      bones: store.bones ? { ...store.bones, sentences: store.bones.sentences.map((s) => ({ ...s })) } : null,
+      powerVerbs: store.powerVerbs
+        ? { ...store.powerVerbs, sentences: store.powerVerbs.sentences.map((s) => ({ ...s })) }
+        : null
     };
   }
 
@@ -1583,13 +1858,16 @@ ${material.sentenceLines}
 
     migrateSeedPowerVerbs(sanitized);
     const importedBones = sanitizeBonesStore(data && data.bones);
+    const importedPower = sanitizePowerVerbsStore(data && data.powerVerbs);
 
     store = {
       version: STORE_VERSION,
       seeded: true,
       entries: sanitized,
       // 백업에 bones가 없으면(v16 이하 백업) 현재 나만의 12문장 유지
-      bones: importedBones || store.bones || null
+      bones: importedBones || store.bones || null,
+      // v18: 백업에 powerVerbs가 없으면(v17 이하 백업) 현재 만능동사 맞춤 문장 유지
+      powerVerbs: importedPower || store.powerVerbs || null
     };
     saveStore(store);
     return { importedCount: sanitized.length };
@@ -1624,6 +1902,12 @@ ${material.sentenceLines}
     regenerateMyBones,
     resetMyBones,
     validateBones,
-    checkBoneGrammar
+    checkBoneGrammar,
+    // v18
+    getPowerVerbsGuide,
+    getPowerVerbsDrill,
+    regeneratePowerVerbsDrill,
+    resetPowerVerbsDrill,
+    validatePowerDrill
   };
 })();

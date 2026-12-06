@@ -1,11 +1,11 @@
-const CACHE_NAME = "1min-english-v17";
+const CACHE_NAME = "1min-english-v18";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=17",
-  "./data.js?v=17",
-  "./speech-dna.js?v=17",
-  "./app.js?v=17",
+  "./style.css?v=18",
+  "./data.js?v=18",
+  "./speech-dna.js?v=18",
+  "./app.js?v=18",
   "./audio/diary-step-1.wav?v=16",
   "./audio/diary-step-2.wav?v=16",
   "./audio/diary-step-3.wav?v=16",
