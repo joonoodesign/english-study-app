@@ -1,0 +1,1422 @@
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "joonoo_1min_english_v1";
+  const AUDIO_DB_NAME = "joonoo_1min_english_audio_cache";
+  const AUDIO_STORE = "wav_blobs";
+  const ONE_HOUR_MS = 60 * 60 * 1000;
+  const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+
+  // 기본 상태 구조
+  const defaultState = {
+    mode: "diary", // "diary" | "conversation"
+    currentIndex: { diary: 0, conversation: 0 },
+    showKo: true,
+    theme: "light",
+    hideHelp: false,
+    settings: {
+      apiKey: "",
+      model: "gemini-2.5-flash",
+      difficulty: "auto",
+      rate: 0.95,
+      voiceName: "gemini:Kore",
+      pauseMs: 800,
+      ghSyncToken: ""
+    },
+    lessons: JSON.parse(JSON.stringify(window.INITIAL_LESSONS))
+  };
+
+  let state = loadState();
+
+  // 오디오 / 연속재생 상태
+  const audioState = {
+    isPlaying: false,
+    isLooping: false,
+    engine: "gemini", // "gemini" | "device"
+    currentSentenceIdx: -1,
+    loopEndTime: 0,
+    loopCycle: 1,
+    loopTimerInterval: null,
+    nextSentenceTimeout: null,
+    watchdogTimeout: null,
+    chromeResumeInterval: null,
+    wakeLock: null,
+    audioCtx: null,
+    htmlAudio: new Audio(),
+    currentBlobUrl: null,
+    voices: [],
+    playSessionId: 0
+  };
+  audioState.htmlAudio.playsInline = true;
+  audioState.htmlAudio.preload = "auto";
+
+  // DOM 요소 캐시
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    btnTheme: $("btnTheme"),
+    btnHelp: $("btnHelp"),
+    btnSettings: $("btnSettings"),
+    modeTabs: document.querySelectorAll(".mode-tab"),
+    diaryCountBadge: $("diaryCountBadge"),
+    convCountBadge: $("convCountBadge"),
+    btnPrevStep: $("btnPrevStep"),
+    btnNextStep: $("btnNextStep"),
+    btnOpenStepList: $("btnOpenStepList"),
+    btnOpenStepListSmall: $("btnOpenStepListSmall"),
+    btnOpenNewCustom: $("btnOpenNewCustom"),
+    stepBadge: $("stepBadge"),
+    levelBadge: $("levelBadge"),
+    completedBadge: $("completedBadge"),
+    lessonTitle: $("lessonTitle"),
+    lessonSubtitle: $("lessonSubtitle"),
+    btnToggleKo: $("btnToggleKo"),
+    btnToggleBookmark: $("btnToggleBookmark"),
+    speakingStatus: $("speakingStatus"),
+    sentenceList: $("sentenceList"),
+    btnExplainGemini: $("btnExplainGemini"),
+    grammarLoading: $("grammarLoading"),
+    grammarContent: $("grammarContent"),
+    nextStepNum: $("nextStepNum"),
+    nextTopicInput: $("nextTopicInput"),
+    btnCompleteOnly: $("btnCompleteOnly"),
+    btnCompleteAndGenerate: $("btnCompleteAndGenerate"),
+    generateLoading: $("generateLoading"),
+    loopBanner: $("loopBanner"),
+    loopTimerDisplay: $("loopTimerDisplay"),
+    loopCycleDisplay: $("loopCycleDisplay"),
+    wakeLockBadge: $("wakeLockBadge"),
+    btnStopAudio: $("btnStopAudio"),
+    ttsLoadingBar: $("ttsLoadingBar"),
+    selectRate: $("selectRate"),
+    selectVoice: $("selectVoice"),
+    selectPause: $("selectPause"),
+    btnPlayOnce: $("btnPlayOnce"),
+    btnPlayLoop: $("btnPlayLoop"),
+    // 모달
+    modalSettings: $("modalSettings"),
+    inputApiKey: $("inputApiKey"),
+    btnToggleKeyVis: $("btnToggleKeyVis"),
+    selectModel: $("selectModel"),
+    selectDifficulty: $("selectDifficulty"),
+    inputGhSync: $("inputGhSync"),
+    btnExportData: $("btnExportData"),
+    btnImportData: $("btnImportData"),
+    inputImportFile: $("inputImportFile"),
+    btnTestApi: $("btnTestApi"),
+    btnSaveSettings: $("btnSaveSettings"),
+    modalStepList: $("modalStepList"),
+    stepListModalTitle: $("stepListModalTitle"),
+    stepListContainer: $("stepListContainer"),
+    modalHelp: $("modalHelp"),
+    chkDontShowHelp: $("chkDontShowHelp"),
+    toast: $("toast")
+  };
+
+  // =========================================================
+  // 1. 상태 저장 / 로드 / URL 해시 자동 키 등록
+  // =========================================================
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return JSON.parse(JSON.stringify(defaultState));
+      const parsed = JSON.parse(raw);
+      const mergedSettings = { ...defaultState.settings, ...(parsed.settings || {}) };
+      if (!mergedSettings.voiceName || mergedSettings.voiceName === "auto") {
+        mergedSettings.voiceName = "gemini:Kore";
+      }
+      return {
+        ...defaultState,
+        ...parsed,
+        currentIndex: { ...defaultState.currentIndex, ...(parsed.currentIndex || {}) },
+        settings: mergedSettings,
+        lessons: {
+          diary: (parsed.lessons && parsed.lessons.diary && parsed.lessons.diary.length)
+            ? parsed.lessons.diary
+            : defaultState.lessons.diary,
+          conversation: (parsed.lessons && parsed.lessons.conversation && parsed.lessons.conversation.length)
+            ? parsed.lessons.conversation
+            : defaultState.lessons.conversation
+        }
+      };
+    } catch (e) {
+      return JSON.parse(JSON.stringify(defaultState));
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      console.warn("저장 실패:", e);
+    }
+  }
+
+  function processUrlHashParams() {
+    const hash = window.location.hash;
+    if (!hash || hash.length < 2) return;
+    const params = new URLSearchParams(hash.slice(1));
+    let changed = false;
+
+    const apiKey = params.get("apiKey") || params.get("key");
+    if (apiKey && apiKey.trim().length > 10) {
+      state.settings.apiKey = apiKey.trim();
+      changed = true;
+      showToast("✅ 대표님 Gemini API 키가 기기에 자동 등록되었습니다!");
+    }
+
+    const ghSync = params.get("ghSync");
+    if (ghSync && ghSync.trim().length > 5) {
+      state.settings.ghSyncToken = ghSync.trim();
+      changed = true;
+    }
+
+    if (changed) {
+      saveState();
+      try {
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+      } catch (_) {}
+    }
+  }
+
+  // =========================================================
+  // 2. IndexedDB 오디오 캐시 (1시간 반복 시 API 재호출 0회)
+  // =========================================================
+  function openAudioDb() {
+    return new Promise((resolve, reject) => {
+      if (!("indexedDB" in window)) return reject(new Error("no idb"));
+      const req = indexedDB.open(AUDIO_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(AUDIO_STORE)) {
+          db.createObjectStore(AUDIO_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function getCachedAudioBlob(cacheKey) {
+    try {
+      const db = await openAudioDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(AUDIO_STORE, "readonly");
+        const req = tx.objectStore(AUDIO_STORE).get(cacheKey);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function putCachedAudioBlob(cacheKey, blob) {
+    try {
+      const db = await openAudioDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(AUDIO_STORE, "readwrite");
+        tx.objectStore(AUDIO_STORE).put(blob, cacheKey);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (_) {}
+  }
+
+  // =========================================================
+  // 3. 유틸리티
+  // =========================================================
+  function getCurrentLessons() {
+    return state.lessons[state.mode];
+  }
+
+  function getCurrentLesson() {
+    const list = getCurrentLessons();
+    let idx = state.currentIndex[state.mode] || 0;
+    if (idx < 0) idx = 0;
+    if (idx >= list.length) idx = list.length - 1;
+    state.currentIndex[state.mode] = idx;
+    return list[idx];
+  }
+
+  function countWords(sentences) {
+    return sentences
+      .map((s) => s.en || "")
+      .join(" ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+  }
+
+  let toastTimer = null;
+  function showToast(msg, duration = 2800) {
+    els.toast.textContent = msg;
+    els.toast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      els.toast.classList.add("hidden");
+    }, duration);
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function formatMMSS(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  }
+
+  // =========================================================
+  // 4. UI 렌더링
+  // =========================================================
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    els.btnTheme.textContent = state.theme === "dark" ? "☀️" : "🌙";
+  }
+
+  function renderAll() {
+    applyTheme();
+    const list = getCurrentLessons();
+    const idx = state.currentIndex[state.mode] || 0;
+    const lesson = getCurrentLesson();
+
+    els.modeTabs.forEach((tab) => {
+      const active = tab.dataset.mode === state.mode;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    els.diaryCountBadge.textContent = `${state.lessons.diary.length}단계`;
+    els.convCountBadge.textContent = `${state.lessons.conversation.length}단계`;
+
+    els.stepBadge.textContent = `Step ${lesson.step}`;
+    els.levelBadge.textContent = lesson.level || "중급 B1";
+    els.completedBadge.classList.toggle("hidden", !lesson.completed);
+    els.lessonTitle.textContent = lesson.title;
+    const words = countWords(lesson.sentences);
+    els.lessonSubtitle.textContent = `${lesson.subtitle || ""} · 약 1분 (${words}단어)`;
+
+    els.btnPrevStep.disabled = idx <= 0;
+    els.btnNextStep.disabled = idx >= list.length - 1;
+
+    els.btnToggleKo.textContent = state.showKo ? "한글 해석 ON" : "한글 해석 OFF";
+    els.btnToggleKo.classList.toggle("active", state.showKo);
+    els.btnToggleBookmark.textContent = lesson.bookmarked ? "★ 즐겨찾기됨" : "☆ 즐겨찾기";
+    els.btnToggleBookmark.classList.toggle("active", !!lesson.bookmarked);
+
+    els.nextStepNum.textContent = String(list.length + 1);
+    els.btnCompleteOnly.textContent = lesson.completed ? "✓ 완료 해제" : "✓ 완료만 체크";
+
+    els.sentenceList.innerHTML = lesson.sentences
+      .map((s, i) => {
+        const speakerBadge = s.speaker
+          ? `<span class="sentence-speaker ${s.speaker === "B" ? "speaker-b" : ""}">${escapeHtml(s.speaker)}</span>`
+          : "";
+        const koHtml = state.showKo && s.ko
+          ? `<p class="sentence-ko">${escapeHtml(s.ko)}</p>`
+          : "";
+        const activeCls = audioState.isPlaying && audioState.currentSentenceIdx === i ? "active-speaking" : "";
+        return `
+          <div class="sentence-item ${activeCls}" data-idx="${i}">
+            <p class="sentence-en">${speakerBadge}${escapeHtml(s.en)}</p>
+            ${koHtml}
+          </div>
+        `;
+      })
+      .join("");
+
+    els.sentenceList.querySelectorAll(".sentence-item").forEach((el) => {
+      el.addEventListener("click", () => {
+        const sIdx = Number(el.dataset.idx);
+        playSingleSentence(sIdx);
+      });
+    });
+
+    renderGrammar(lesson);
+
+    els.selectRate.value = String(state.settings.rate || 0.95);
+    if ([...els.selectVoice.options].some((o) => o.value === state.settings.voiceName)) {
+      els.selectVoice.value = state.settings.voiceName;
+    }
+    if ([...els.selectPause.options].some((o) => o.value === String(state.settings.pauseMs))) {
+      els.selectPause.value = String(state.settings.pauseMs);
+    }
+    updateAudioButtonsUI();
+  }
+
+  function renderGrammar(lesson) {
+    const g = lesson.grammar;
+    if (!g) {
+      els.grammarContent.innerHTML = `
+        <div class="grammar-empty">
+          <p>위 <strong>[✦ 문법 설명 받기]</strong> 버튼을 누르면 Gemini AI가 이 지문의 문장별 문법과 핵심 표현을 알기 쉽게 정리해 드립니다.</p>
+        </div>
+      `;
+      els.btnExplainGemini.innerHTML = `<span class="sparkle">✦</span> 문법 설명 받기`;
+      return;
+    }
+
+    els.btnExplainGemini.innerHTML = `<span class="sparkle">↻</span> 문법 다시 분석`;
+    const itemsHtml = (g.items || [])
+      .map((item) => {
+        const vocabHtml = (item.vocab && item.vocab.length)
+          ? `<div class="grammar-vocab-tags">${item.vocab.map((v) => `<span class="vocab-tag">${escapeHtml(v)}</span>`).join("")}</div>`
+          : "";
+        return `
+          <div class="grammar-item">
+            <p class="grammar-item-en">📌 ${escapeHtml(item.en)}</p>
+            <p class="grammar-item-desc">${escapeHtml(item.desc)}</p>
+            ${vocabHtml}
+          </div>
+        `;
+      })
+      .join("");
+
+    els.grammarContent.innerHTML = `
+      ${g.overview ? `<div class="grammar-overview"><strong>핵심 요약:</strong> ${escapeHtml(g.overview)}</div>` : ""}
+      ${itemsHtml}
+    `;
+  }
+
+  function highlightActiveSentence(idx) {
+    if (audioState.currentSentenceIdx === idx) return;
+    audioState.currentSentenceIdx = idx;
+    const items = els.sentenceList.querySelectorAll(".sentence-item");
+    items.forEach((el, i) => {
+      const isActive = i === idx;
+      el.classList.toggle("active-speaking", isActive);
+      if (isActive) {
+        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+  }
+
+  function updateAudioButtonsUI() {
+    els.speakingStatus.classList.toggle("hidden", !audioState.isPlaying);
+    if (audioState.isPlaying) {
+      els.speakingStatus.textContent = audioState.engine === "gemini" ? "🎙️ AI 원어민 재생 중" : "🔊 재생 중";
+    }
+
+    if (audioState.isPlaying && !audioState.isLooping) {
+      els.btnPlayOnce.classList.add("playing");
+      els.btnPlayOnce.innerHTML = `<span class="btn-icon">■</span><span class="btn-label">재생 중지</span>`;
+    } else {
+      els.btnPlayOnce.classList.remove("playing");
+      els.btnPlayOnce.innerHTML = `<span class="btn-icon">▶</span><span class="btn-label">1번 듣기</span>`;
+    }
+
+    if (audioState.isPlaying && audioState.isLooping) {
+      els.btnPlayLoop.classList.add("playing");
+      els.btnPlayLoop.innerHTML = `<span class="btn-icon">■</span><span class="btn-label">연속재생 끄기</span>`;
+      els.loopBanner.classList.remove("hidden");
+    } else {
+      els.btnPlayLoop.classList.remove("playing");
+      els.btnPlayLoop.innerHTML = `<span class="btn-icon">🔁</span><span class="btn-label">연속재생 (1시간)</span>`;
+      els.loopBanner.classList.add("hidden");
+    }
+  }
+
+  // =========================================================
+  // 5. 최신 Gemini 2.5 Flash Native TTS (사람 같은 2인 대화 & 1인 낭독)
+  // =========================================================
+  function base64ToUint8Array(base64) {
+    const bin = atob(base64);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  function pcm16ToWavBlob(pcmBytes, sampleRate = 24000, channels = 1) {
+    const buffer = new ArrayBuffer(44 + pcmBytes.length);
+    const view = new DataView(buffer);
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + pcmBytes.length, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // AudioFormat = PCM
+    view.setUint16(22, channels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * channels * 2, true); // ByteRate
+    view.setUint16(32, channels * 2, true); // BlockAlign
+    view.setUint16(34, 16, true); // BitsPerSample
+    writeStr(36, "data");
+    view.setUint32(40, pcmBytes.length, true);
+    new Uint8Array(buffer, 44).set(pcmBytes);
+
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+
+  function getCompanionVoice(primaryVoice) {
+    const femaleVoices = ["Kore", "Aoede", "Leda", "Zephyr"];
+    return femaleVoices.includes(primaryVoice) ? "Puck" : "Kore";
+  }
+
+  async function fetchGeminiTtsBlob(lesson, voiceName) {
+    const apiKey = (state.settings.apiKey || "").trim();
+    if (!apiKey) throw new Error("NO_API_KEY");
+
+    const isConv = state.mode === "conversation" && lesson.sentences.some((s) => s.speaker);
+    const cacheKey = `${lesson.id}_${voiceName}_${isConv ? "conv2" : "mono"}_v2`;
+
+    // 1) 캐시 확인 (이미 생성된 오디오면 0.01초 즉시 반환, API 비용 0원)
+    const cached = await getCachedAudioBlob(cacheKey);
+    if (cached) return cached;
+
+    // 2) Gemini 2.5 Flash Native Audio TTS 요청 생성
+    let promptText = "";
+    let speechConfig = {};
+
+    if (isConv) {
+      const voiceA = voiceName;
+      const voiceB = getCompanionVoice(voiceName);
+      const dialogueLines = lesson.sentences
+        .map((s) => `${s.speaker === "B" ? "SpeakerB" : "SpeakerA"}: ${s.en}`)
+        .join("\n");
+      promptText = `Speak the following everyday English conversation naturally like two real friends talking in daily life, with warm human emotion, realistic pacing, and natural intonation:\n\n${dialogueLines}`;
+      speechConfig = {
+        multiSpeakerVoiceConfig: {
+          speakerVoiceConfigs: [
+            { speaker: "SpeakerA", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } } },
+            { speaker: "SpeakerB", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } } }
+          ]
+        }
+      };
+    } else {
+      const bodyText = lesson.sentences.map((s) => s.en).join(" ");
+      promptText = `Read the following personal English diary entry warmly and naturally like a native speaker sharing their day with a close friend, using natural breathing, friendly tone, and clear pronunciation:\n\n${bodyText}`;
+      speechConfig = {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName }
+        }
+      };
+    }
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: promptText }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig
+        }
+      })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = (data.error && data.error.message) || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+
+    const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && p.inlineData.data);
+    if (!part) throw new Error("오디오 데이터가 비어 있습니다.");
+
+    const mime = part.inlineData.mimeType || "audio/L16;codec=pcm;rate=24000";
+    const bytes = base64ToUint8Array(part.inlineData.data);
+
+    let blob;
+    if (/pcm|L16/i.test(mime)) {
+      const rateMatch = mime.match(/rate=(\d+)/i);
+      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+      blob = pcm16ToWavBlob(bytes, sampleRate, 1);
+    } else {
+      blob = new Blob([bytes], { type: mime });
+    }
+
+    await putCachedAudioBlob(cacheKey, blob);
+    return blob;
+  }
+
+  function setupMediaSession(lesson) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: `Step ${lesson.step}. ${lesson.title}`,
+        artist: state.mode === "diary" ? "1분 영어 · 영어일기" : "1분 영어 · 일상회화 (2인 대화)",
+        album: "Daily 1-Min English"
+      });
+      navigator.mediaSession.setActionHandler("pause", () => stopAudio(false));
+      navigator.mediaSession.setActionHandler("stop", () => stopAudio(false));
+      navigator.mediaSession.setActionHandler("play", () => {
+        if (!audioState.isPlaying) startPlayback(true);
+      });
+    } catch (_) {}
+  }
+
+  // =========================================================
+  // 6. 하이브리드 오디오 재생 엔진 (Gemini Native Audio + 기기 음성 폴백)
+  // =========================================================
+  function loadDeviceVoices() {
+    if (!("speechSynthesis" in window)) return;
+    const all = window.speechSynthesis.getVoices() || [];
+    audioState.voices = all.filter((v) => /^en[-_]/i.test(v.lang));
+  }
+
+  function pickBestDeviceVoice() {
+    const voices = audioState.voices.length
+      ? audioState.voices
+      : (window.speechSynthesis.getVoices() || []).filter((v) => /^en[-_]/i.test(v.lang));
+
+    const preferred = [
+      (v) => /Google US English/i.test(v.name),
+      (v) => /Samantha|Ava|Allison|Aaron|Nicky/i.test(v.name) && /en[-_]US/i.test(v.lang),
+      (v) => /Natural|Enhanced|Premium/i.test(v.name) && /en[-_]US/i.test(v.lang),
+      (v) => /en[-_]US/i.test(v.lang),
+      (v) => /en[-_]GB/i.test(v.lang),
+      (v) => /^en/i.test(v.lang)
+    ];
+    for (const pred of preferred) {
+      const found = voices.find(pred);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  // iOS Safari 오디오 언락 (클릭 직후 동기 실행 필수)
+  function unlockMobileAudio() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx && !audioState.audioCtx) {
+        audioState.audioCtx = new AudioCtx();
+      }
+      if (audioState.audioCtx && audioState.audioCtx.state === "suspended") {
+        audioState.audioCtx.resume();
+      }
+      // HTML5 Audio 요소도 클릭 시점에 살짝 활성화해 두어 비동기 fetch 후 iOS 차단 방지
+      const silentWav = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      audioState.htmlAudio.src = silentWav;
+      audioState.htmlAudio.play().catch(() => {});
+    } catch (_) {}
+  }
+
+  async function requestWakeLock() {
+    try {
+      if ("wakeLock" in navigator) {
+        audioState.wakeLock = await navigator.wakeLock.request("screen");
+        els.wakeLockBadge.textContent = "☀️ 화면유지 ON";
+        audioState.wakeLock.addEventListener("release", () => {
+          els.wakeLockBadge.textContent = "☀️ 화면유지";
+        });
+      } else {
+        els.wakeLockBadge.textContent = "📱 재생유지";
+      }
+    } catch (_) {
+      els.wakeLockBadge.textContent = "📱 재생유지";
+    }
+  }
+
+  function releaseWakeLock() {
+    if (audioState.wakeLock) {
+      audioState.wakeLock.release().catch(() => {});
+      audioState.wakeLock = null;
+    }
+  }
+
+  function stopAudio(silent = false) {
+    audioState.playSessionId += 1;
+    audioState.isPlaying = false;
+    audioState.isLooping = false;
+    clearTimeout(audioState.nextSentenceTimeout);
+    clearTimeout(audioState.watchdogTimeout);
+    clearInterval(audioState.loopTimerInterval);
+    clearInterval(audioState.chromeResumeInterval);
+    releaseWakeLock();
+    els.ttsLoadingBar.classList.add("hidden");
+
+    try {
+      audioState.htmlAudio.pause();
+      audioState.htmlAudio.currentTime = 0;
+      audioState.htmlAudio.onended = null;
+      audioState.htmlAudio.ontimeupdate = null;
+    } catch (_) {}
+
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+
+    highlightActiveSentence(-1);
+    updateAudioButtonsUI();
+    if (!silent) {
+      showToast("⏹ 재생을 정지했습니다.");
+    }
+  }
+
+  function setupLoopTimer(sessionId) {
+    audioState.loopEndTime = Date.now() + ONE_HOUR_MS;
+    els.loopTimerDisplay.textContent = formatMMSS(ONE_HOUR_MS);
+    els.loopCycleDisplay.textContent = "(1회차)";
+    requestWakeLock();
+
+    audioState.loopTimerInterval = setInterval(() => {
+      if (audioState.playSessionId !== sessionId) return;
+      const remain = audioState.loopEndTime - Date.now();
+      if (remain <= 0) {
+        stopAudio(true);
+        showToast("🎉 1시간 연속재생을 완료했습니다!");
+        return;
+      }
+      els.loopTimerDisplay.textContent = formatMMSS(remain);
+    }, 1000);
+  }
+
+  async function startPlayback(loopMode) {
+    if (audioState.isPlaying && audioState.isLooping === loopMode) {
+      stopAudio(false);
+      return;
+    }
+
+    unlockMobileAudio();
+    stopAudio(true);
+
+    const sessionId = ++audioState.playSessionId;
+    const lesson = getCurrentLesson();
+    const voiceSetting = state.settings.voiceName || "gemini:Kore";
+    const wantGemini = voiceSetting.startsWith("gemini:") && !!(state.settings.apiKey || "").trim();
+
+    audioState.isPlaying = true;
+    audioState.isLooping = loopMode;
+    audioState.loopCycle = 1;
+    audioState.engine = wantGemini ? "gemini" : "device";
+
+    if (loopMode) {
+      setupLoopTimer(sessionId);
+    }
+    updateAudioButtonsUI();
+
+    if (wantGemini) {
+      const geminiVoice = voiceSetting.split(":")[1] || "Kore";
+      els.ttsLoadingBar.classList.remove("hidden");
+      try {
+        const wavBlob = await fetchGeminiTtsBlob(lesson, geminiVoice);
+        if (audioState.playSessionId !== sessionId) return;
+        els.ttsLoadingBar.classList.add("hidden");
+        playHtmlAudioBlob(wavBlob, lesson, sessionId);
+        if (loopMode) {
+          showToast("🎙️ AI 원어민 1시간 연속재생 시작! (잠금화면에서도 계속 재생)");
+        }
+        return;
+      } catch (err) {
+        if (audioState.playSessionId !== sessionId) return;
+        els.ttsLoadingBar.classList.add("hidden");
+        console.warn("Gemini TTS 실패, 기기 음성으로 자동 전환:", err);
+        showToast(`⚠️ AI 음성 전환 오류로 기기 음성으로 재생합니다. (${err.message.slice(0, 40)})`, 3500);
+        audioState.engine = "device";
+        updateAudioButtonsUI();
+      }
+    } else if (voiceSetting.startsWith("gemini:") && !(state.settings.apiKey || "").trim()) {
+      showToast("💡 ⚙️ 설정에 Gemini API 키를 넣으면 진짜 사람 같은 AI 원어민 대화로 들을 수 있어요!", 3500);
+    }
+
+    // 기기 기본 음성 폴백 실행
+    startDeviceSpeechPlayback(sessionId, loopMode);
+  }
+
+  function playHtmlAudioBlob(blob, lesson, sessionId) {
+    if (audioState.currentBlobUrl) {
+      URL.revokeObjectURL(audioState.currentBlobUrl);
+    }
+    const url = URL.createObjectURL(blob);
+    audioState.currentBlobUrl = url;
+
+    // 문장별 글자 비중으로 재생 중 문장 하이라이트 구간 계산
+    const lengths = lesson.sentences.map((s) => Math.max(10, (s.en || "").length));
+    const totalChars = lengths.reduce((a, b) => a + b, 0);
+    const thresholds = [];
+    let acc = 0;
+    for (const len of lengths) {
+      acc += len;
+      thresholds.push(acc / totalChars);
+    }
+
+    const audio = audioState.htmlAudio;
+    audio.src = url;
+    audio.playbackRate = Number(state.settings.rate) || 0.95;
+    setupMediaSession(lesson);
+
+    audio.ontimeupdate = () => {
+      if (audioState.playSessionId !== sessionId || !audio.duration) return;
+      const ratio = audio.currentTime / audio.duration;
+      const idx = thresholds.findIndex((t) => ratio <= t);
+      highlightActiveSentence(idx >= 0 ? idx : lesson.sentences.length - 1);
+    };
+
+    audio.onended = () => {
+      if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+      if (audioState.isLooping && Date.now() < audioState.loopEndTime) {
+        audioState.loopCycle += 1;
+        els.loopCycleDisplay.textContent = `(${audioState.loopCycle}회차)`;
+        const gap = Number(state.settings.pauseMs) || 800;
+        audioState.nextSentenceTimeout = setTimeout(() => {
+          if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+          audio.currentTime = 0;
+          audio.playbackRate = Number(state.settings.rate) || 0.95;
+          audio.play().catch(() => {});
+        }, gap);
+      } else {
+        stopAudio(true);
+        showToast("✅ 1번 듣기가 완료되었습니다.");
+      }
+    };
+
+    audio.play().catch((err) => {
+      if (audioState.playSessionId !== sessionId) return;
+      showToast("⚠️ 오디오 재생이 차단되었습니다. 버튼을 한 번 더 눌러주세요.");
+      stopAudio(true);
+    });
+  }
+
+  function startDeviceSpeechPlayback(sessionId, loopMode) {
+    if (!("speechSynthesis" in window)) {
+      stopAudio(true);
+      showToast("이 브라우저는 음성 합성을 지원하지 않습니다.");
+      return;
+    }
+    if (loopMode) {
+      showToast("🔁 1시간 연속재생을 시작합니다. 끄기 전까지 계속 반복됩니다.");
+    }
+
+    audioState.chromeResumeInterval = setInterval(() => {
+      if (audioState.isPlaying && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+        try {
+          window.speechSynthesis.pause();
+          window.speechSynthesis.resume();
+        } catch (_) {}
+      }
+    }, 12000);
+
+    playDeviceSentenceSequence(0, sessionId);
+  }
+
+  function playSingleSentence(idx) {
+    if (!("speechSynthesis" in window)) return;
+    stopAudio(true);
+
+    const lesson = getCurrentLesson();
+    const sentence = lesson.sentences[idx];
+    if (!sentence) return;
+
+    const sessionId = ++audioState.playSessionId;
+    audioState.isPlaying = true;
+    audioState.isLooping = false;
+    audioState.engine = "device";
+    updateAudioButtonsUI();
+    highlightActiveSentence(idx);
+
+    speakDeviceText(sentence.en, sessionId, () => {
+      if (audioState.playSessionId !== sessionId) return;
+      stopAudio(true);
+    });
+  }
+
+  function playDeviceSentenceSequence(idx, sessionId) {
+    if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+
+    const lesson = getCurrentLesson();
+    if (idx >= lesson.sentences.length) {
+      if (audioState.isLooping && Date.now() < audioState.loopEndTime) {
+        audioState.loopCycle += 1;
+        els.loopCycleDisplay.textContent = `(${audioState.loopCycle}회차)`;
+        const cycleGap = Math.max(1000, Number(state.settings.pauseMs) || 800);
+        audioState.nextSentenceTimeout = setTimeout(() => {
+          playDeviceSentenceSequence(0, sessionId);
+        }, cycleGap);
+      } else {
+        stopAudio(true);
+        showToast("✅ 1번 듣기가 완료되었습니다.");
+      }
+      return;
+    }
+
+    highlightActiveSentence(idx);
+    speakDeviceText(lesson.sentences[idx].en, sessionId, () => {
+      if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+      audioState.nextSentenceTimeout = setTimeout(() => {
+        playDeviceSentenceSequence(idx + 1, sessionId);
+      }, 300);
+    });
+  }
+
+  function speakDeviceText(text, sessionId, onDone) {
+    clearTimeout(audioState.watchdogTimeout);
+    const utter = new SpeechSynthesisUtterance(text);
+    const voice = pickBestDeviceVoice();
+    if (voice) {
+      utter.voice = voice;
+      utter.lang = voice.lang;
+    } else {
+      utter.lang = "en-US";
+    }
+    utter.rate = Number(state.settings.rate) || 0.95;
+
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(audioState.watchdogTimeout);
+      if (audioState.playSessionId === sessionId) onDone();
+    };
+
+    utter.onend = finishOnce;
+    utter.onerror = (e) => {
+      if (e.error === "interrupted" || e.error === "canceled") return;
+      finishOnce();
+    };
+
+    const estimatedMs = Math.max(8000, Math.min(22000, text.length * 140));
+    audioState.watchdogTimeout = setTimeout(() => {
+      if (!finished && audioState.playSessionId === sessionId) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+        finishOnce();
+      }
+    }, estimatedMs);
+
+    try {
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      finishOnce();
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && audioState.isPlaying && audioState.isLooping) {
+      requestWakeLock();
+    }
+  });
+
+  // =========================================================
+  // 7. Gemini API 연동 (문법 해설 & 다음 단계 자동 생성)
+  // =========================================================
+  async function callGeminiJson(prompt) {
+    const apiKey = (state.settings.apiKey || "").trim();
+    if (!apiKey) {
+      openModal("modalSettings");
+      throw new Error("먼저 ⚙️ 설정에서 Gemini API 키를 입력해 주세요.");
+    }
+
+    const primaryModel = state.settings.model || "gemini-2.5-flash";
+    const fallbackModels = [primaryModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+      .filter((v, i, a) => a.indexOf(v) === i);
+
+    let lastErr = null;
+    for (const model of fallbackModels) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.7,
+              responseMimeType: "application/json"
+            }
+          })
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = (data.error && data.error.message) || `HTTP ${res.status}`;
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            throw new Error(`API 키 인증 오류: ${msg}`);
+          }
+          lastErr = new Error(msg);
+          continue;
+        }
+
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) {
+          lastErr = new Error("응답 내용이 비어 있습니다.");
+          continue;
+        }
+
+        return parseJsonSafe(text);
+      } catch (err) {
+        if (/API 키 인증 오류/.test(err.message)) throw err;
+        lastErr = err;
+      }
+    }
+
+    throw lastErr || new Error("Gemini API 호출에 실패했습니다.");
+  }
+
+  function parseJsonSafe(text) {
+    const cleaned = text.trim()
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/```$/i, "")
+      .trim();
+    return JSON.parse(cleaned);
+  }
+
+  async function explainCurrentLessonGrammar() {
+    const lesson = getCurrentLesson();
+    const fullText = lesson.sentences
+      .map((s, i) => `${i + 1}. ${s.speaker ? `[${s.speaker}] ` : ""}${s.en}`)
+      .join("\n");
+
+    const prompt = `
+당신은 친절하고 명쾌한 한국인 영어 문법 선생님입니다.
+아래 영어 지문을 학습자가 휴대폰에서 한눈에 이해할 수 있도록 문법적으로 설명해 주세요.
+
+[카테고리]: ${state.mode === "diary" ? "영어일기" : "일상회화"}
+[제목]: ${lesson.title}
+[지문]:
+${fullText}
+
+반드시 아래 JSON 형식으로만 응답하세요:
+{
+  "overview": "이 지문 전체에서 꼭 익혀야 할 핵심 문법 흐름 2문장 요약 (한국어)",
+  "items": [
+    {
+      "en": "지문 속 핵심 구절 또는 문장 일부",
+      "desc": "시제, 문장 구조, 구동사, 어법 포인트를 초보자도 이해하기 쉽게 한국어로 2~3문장 설명",
+      "vocab": ["핵심표현1 (뜻)", "핵심표현2 (뜻)"]
+    }
+  ]
+}
+items는 지문에서 가장 중요한 4~6개 핵심 문법 포인트를 뽑아 작성하세요.
+`.trim();
+
+    els.btnExplainGemini.disabled = true;
+    els.grammarLoading.classList.remove("hidden");
+
+    try {
+      const result = await callGeminiJson(prompt);
+      if (!result || !Array.isArray(result.items)) {
+        throw new Error("문법 해설 형식 변환에 실패했습니다.");
+      }
+      lesson.grammar = {
+        overview: result.overview || "",
+        items: result.items
+      };
+      saveState();
+      renderGrammar(lesson);
+      showToast("✨ Gemini 문법 해설이 완성되었습니다!");
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`, 4000);
+    } finally {
+      els.btnExplainGemini.disabled = false;
+      els.grammarLoading.classList.add("hidden");
+    }
+  }
+
+  function getTargetLevel(nextStepNum) {
+    const pref = state.settings.difficulty || "auto";
+    if (pref === "A2") return "초급 A2";
+    if (pref === "B1") return "중급 B1";
+    if (pref === "B2") return "중상급 B2";
+    if (nextStepNum <= 3) return "초급 A2";
+    if (nextStepNum <= 7) return "중급 B1";
+    return "중상급 B2";
+  }
+
+  async function completeAndGenerateNextStep() {
+    const currentLesson = getCurrentLesson();
+    const list = getCurrentLessons();
+    const nextStepNum = list.length + 1;
+    const targetLevel = getTargetLevel(nextStepNum);
+    const customTopic = (els.nextTopicInput.value || "").trim();
+    const prevTitles = list.slice(-10).map((l) => l.title).join(", ");
+    const isConv = state.mode === "conversation";
+
+    const prompt = `
+당신은 한국인 성인을 위한 실용 영어 학습 콘텐츠 작가입니다.
+다음 단계(Step ${nextStepNum})의 1분 분량 영어 학습 지문과 문법 해설을 새로 생성해 주세요.
+
+[모드]: ${isConv ? "일상회화 (화자 A와 B가 자연스럽게 주고받는 8문장 대화)" : "영어일기 (1인칭 시점의 자연스러운 하루 일기 8문장)"}
+[목표 난이도]: ${targetLevel}
+[분량 조건]: 전체 약 125~145단어 (천천히 읽었을 때 정확히 1분 분량), 정확히 8문장
+[기존 학습 주제 (중복 금지)]: ${prevTitles}
+[사용자 요청 주제]: ${customTopic || "없음 (일상생활에서 바로 써먹기 좋은 신선한 주제를 직접 선정)"}
+
+반드시 아래 JSON 형식으로만 응답하세요:
+{
+  "title": "영어 제목 (간결하게)",
+  "subtitle": "한국어 부제목 (15자 이내)",
+  "level": "${targetLevel}",
+  "sentences": [
+    ${isConv ? '{"speaker": "A", "en": "영어 문장", "ko": "자연스러운 한국어 해석"}' : '{"en": "영어 문장", "ko": "자연스러운 한국어 해석"}'}
+  ],
+  "grammar": {
+    "overview": "이 지문에서 꼭 익혀야 할 핵심 문법 2문장 요약 (한국어)",
+    "items": [
+      {
+        "en": "지문 속 핵심 구절",
+        "desc": "문법·시제·표현 설명 (한국어 2문장)",
+        "vocab": ["표현1 (뜻)", "표현2 (뜻)"]
+      }
+    ]
+  }
+}
+grammar.items는 4~5개로 작성하세요.
+`.trim();
+
+    els.btnCompleteAndGenerate.disabled = true;
+    els.generateLoading.classList.remove("hidden");
+
+    try {
+      const result = await callGeminiJson(prompt);
+      if (!result || !Array.isArray(result.sentences) || result.sentences.length < 4) {
+        throw new Error("생성된 지문 형식이 올바르지 않습니다.");
+      }
+
+      currentLesson.completed = true;
+
+      const newLesson = {
+        id: `${state.mode}-${Date.now()}`,
+        step: nextStepNum,
+        level: result.level || targetLevel,
+        title: result.title || `Step ${nextStepNum} Practice`,
+        subtitle: result.subtitle || "새로 생성된 1분 지문",
+        completed: false,
+        bookmarked: false,
+        sentences: result.sentences,
+        grammar: result.grammar || null
+      };
+
+      list.push(newLesson);
+      state.currentIndex[state.mode] = list.length - 1;
+      els.nextTopicInput.value = "";
+      stopAudio(true);
+      saveState();
+      renderAll();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      showToast(`🎉 Step ${nextStepNum} 새 지문이 생성되었습니다!`);
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`, 4000);
+    } finally {
+      els.btnCompleteAndGenerate.disabled = false;
+      els.generateLoading.classList.add("hidden");
+    }
+  }
+
+  async function openInGeminiApp() {
+    const lesson = getCurrentLesson();
+    const text = lesson.sentences
+      .map((s, i) => `${i + 1}. ${s.speaker ? `[${s.speaker}] ` : ""}${s.en}`)
+      .join("\n");
+    const promptText = `다음 영어 지문을 한국어로 문장별 문법 분석과 핵심 표현, 시제 포인트를 알기 쉽게 설명해줘:\n\n[${lesson.title}]\n${text}`;
+
+    try {
+      await navigator.clipboard.writeText(promptText);
+      showToast("📋 프롬프트를 복사했습니다! 제미나이에 붙여넣기 하세요.", 3500);
+    } catch (_) {
+      showToast("제미나이로 이동합니다.", 2500);
+    }
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `1분 영어 문법 질문 - ${lesson.title}`, text: promptText });
+        return;
+      } catch (_) {}
+    }
+    window.open("https://gemini.google.com/app", "_blank", "noopener");
+  }
+
+  // =========================================================
+  // 8. 모달 & 단계 목록 & 백업/복원
+  // =========================================================
+  function openModal(id) {
+    const el = $(id);
+    if (!el) return;
+    if (id === "modalSettings") {
+      els.inputApiKey.value = state.settings.apiKey || "";
+      els.selectModel.value = state.settings.model || "gemini-2.5-flash";
+      els.selectDifficulty.value = state.settings.difficulty || "auto";
+      els.inputGhSync.value = state.settings.ghSyncToken || "";
+    } else if (id === "modalStepList") {
+      renderStepListModal("all");
+    }
+    el.classList.remove("hidden");
+  }
+
+  function closeModal(id) {
+    const el = $(id);
+    if (!el) return;
+    if (id === "modalHelp" && els.chkDontShowHelp.checked) {
+      state.hideHelp = true;
+      saveState();
+    }
+    el.classList.add("hidden");
+  }
+
+  function renderStepListModal(filter) {
+    const list = getCurrentLessons();
+    const curIdx = state.currentIndex[state.mode];
+    els.stepListModalTitle.textContent = state.mode === "diary"
+      ? `📓 영어일기 전체 단계 (${list.length})`
+      : `💬 일상회화 전체 단계 (${list.length})`;
+
+    document.querySelectorAll("#modalStepList .filter-row .chip-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.filter === filter);
+    });
+
+    const filtered = list
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => {
+        if (filter === "bookmark") return item.bookmarked;
+        if (filter === "incomplete") return !item.completed;
+        return true;
+      });
+
+    if (!filtered.length) {
+      els.stepListContainer.innerHTML = `<div class="grammar-empty">해당 조건의 학습 단계가 없습니다.</div>`;
+      return;
+    }
+
+    els.stepListContainer.innerHTML = filtered
+      .map(({ item, idx }) => `
+        <div class="step-list-item ${idx === curIdx ? "current" : ""}" data-idx="${idx}">
+          <div>
+            <p class="step-list-title">Step ${item.step}. ${escapeHtml(item.title)}</p>
+            <p class="step-list-sub">${escapeHtml(item.subtitle || "")} · ${escapeHtml(item.level || "")}</p>
+          </div>
+          <div>
+            ${item.bookmarked ? "★" : ""}
+            ${item.completed ? '<span class="pill pill-done">완료</span>' : '<span class="pill pill-primary">학습</span>'}
+          </div>
+        </div>
+      `)
+      .join("");
+
+    els.stepListContainer.querySelectorAll(".step-list-item").forEach((el) => {
+      el.addEventListener("click", () => {
+        stopAudio(true);
+        state.currentIndex[state.mode] = Number(el.dataset.idx);
+        saveState();
+        renderAll();
+        closeModal("modalStepList");
+      });
+    });
+  }
+
+  function exportData() {
+    const exportObj = { ...state, settings: { ...state.settings, apiKey: "" } };
+    const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `1min-english-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("📤 학습 데이터를 백업했습니다. (API 키 제외)");
+  }
+
+  function importData(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed.lessons || !parsed.lessons.diary) throw new Error("잘못된 백업 파일");
+        const keepKey = state.settings.apiKey;
+        state = {
+          ...state,
+          ...parsed,
+          settings: { ...state.settings, ...(parsed.settings || {}), apiKey: keepKey }
+        };
+        saveState();
+        renderAll();
+        closeModal("modalSettings");
+        showToast("📥 학습 데이터를 복원했습니다!");
+      } catch (e) {
+        showToast("⚠️ 올바른 백업 파일이 아닙니다.");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // =========================================================
+  // 9. 이벤트 바인딩 & 초기화
+  // =========================================================
+  function bindEvents() {
+    els.btnTheme.addEventListener("click", () => {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      saveState();
+      applyTheme();
+    });
+
+    els.btnHelp.addEventListener("click", () => openModal("modalHelp"));
+    els.btnSettings.addEventListener("click", () => openModal("modalSettings"));
+
+    document.querySelectorAll("[data-close]").forEach((btn) => {
+      btn.addEventListener("click", () => closeModal(btn.dataset.close));
+    });
+    document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+      bd.addEventListener("click", (e) => {
+        if (e.target === bd) closeModal(bd.id);
+      });
+    });
+
+    els.modeTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        if (state.mode === tab.dataset.mode) return;
+        stopAudio(true);
+        state.mode = tab.dataset.mode;
+        saveState();
+        renderAll();
+      });
+    });
+
+    els.btnPrevStep.addEventListener("click", () => {
+      if (state.currentIndex[state.mode] > 0) {
+        stopAudio(true);
+        state.currentIndex[state.mode] -= 1;
+        saveState();
+        renderAll();
+      }
+    });
+
+    els.btnNextStep.addEventListener("click", () => {
+      const list = getCurrentLessons();
+      if (state.currentIndex[state.mode] < list.length - 1) {
+        stopAudio(true);
+        state.currentIndex[state.mode] += 1;
+        saveState();
+        renderAll();
+      }
+    });
+
+    els.btnOpenStepList.addEventListener("click", () => openModal("modalStepList"));
+    els.btnOpenStepListSmall.addEventListener("click", () => openModal("modalStepList"));
+    els.btnOpenNewCustom.addEventListener("click", () => {
+      els.nextTopicInput.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => els.nextTopicInput.focus(), 350);
+    });
+
+    document.querySelectorAll("#modalStepList .filter-row .chip-btn").forEach((btn) => {
+      btn.addEventListener("click", () => renderStepListModal(btn.dataset.filter));
+    });
+
+    els.btnToggleKo.addEventListener("click", () => {
+      state.showKo = !state.showKo;
+      saveState();
+      renderAll();
+    });
+
+    els.btnToggleBookmark.addEventListener("click", () => {
+      const lesson = getCurrentLesson();
+      lesson.bookmarked = !lesson.bookmarked;
+      saveState();
+      renderAll();
+      showToast(lesson.bookmarked ? "★ 즐겨찾기에 추가했습니다." : "즐겨찾기에서 해제했습니다.");
+    });
+
+    els.btnExplainGemini.addEventListener("click", explainCurrentLessonGrammar);
+
+    els.btnCompleteOnly.addEventListener("click", () => {
+      const lesson = getCurrentLesson();
+      lesson.completed = !lesson.completed;
+      saveState();
+      renderAll();
+      showToast(lesson.completed ? "✅ 이 단계를 학습 완료 처리했습니다!" : "완료를 해제했습니다.");
+    });
+
+    els.btnCompleteAndGenerate.addEventListener("click", completeAndGenerateNextStep);
+
+    // 오디오 컨트롤
+    els.btnPlayOnce.addEventListener("click", () => startPlayback(false));
+    els.btnPlayLoop.addEventListener("click", () => startPlayback(true));
+    els.btnStopAudio.addEventListener("click", () => stopAudio(false));
+
+    els.selectRate.addEventListener("change", () => {
+      state.settings.rate = Number(els.selectRate.value);
+      if (audioState.isPlaying && audioState.engine === "gemini") {
+        audioState.htmlAudio.playbackRate = state.settings.rate;
+      }
+      saveState();
+    });
+
+    els.selectVoice.addEventListener("change", () => {
+      state.settings.voiceName = els.selectVoice.value;
+      saveState();
+    });
+
+    els.selectPause.addEventListener("change", () => {
+      state.settings.pauseMs = Number(els.selectPause.value);
+      saveState();
+    });
+
+    els.btnToggleKeyVis.addEventListener("click", () => {
+      const isPw = els.inputApiKey.type === "password";
+      els.inputApiKey.type = isPw ? "text" : "password";
+      els.btnToggleKeyVis.textContent = isPw ? "숨김" : "보기";
+    });
+
+    els.btnSaveSettings.addEventListener("click", () => {
+      state.settings.apiKey = els.inputApiKey.value.trim();
+      state.settings.model = els.selectModel.value;
+      state.settings.difficulty = els.selectDifficulty.value;
+      state.settings.ghSyncToken = els.inputGhSync.value.trim();
+      saveState();
+      closeModal("modalSettings");
+      showToast("✅ 설정이 저장되었습니다.");
+    });
+
+    els.btnTestApi.addEventListener("click", async () => {
+      state.settings.apiKey = els.inputApiKey.value.trim();
+      state.settings.model = els.selectModel.value;
+      saveState();
+      els.btnTestApi.disabled = true;
+      els.btnTestApi.textContent = "확인 중...";
+      try {
+        const res = await callGeminiJson('Reply with JSON: {"ok": true, "msg": "연결 성공"}');
+        if (res && res.ok) {
+          showToast("✅ Gemini API 연결 성공! (AI 원어민 TTS & 문법해설 준비완료)");
+        } else {
+          showToast("✅ 응답 수신 완료!");
+        }
+      } catch (err) {
+        showToast(`⚠️ ${err.message}`, 4000);
+      } finally {
+        els.btnTestApi.disabled = false;
+        els.btnTestApi.textContent = "연결 테스트";
+      }
+    });
+
+    els.btnExportData.addEventListener("click", exportData);
+    els.btnImportData.addEventListener("click", () => els.inputImportFile.click());
+    els.inputImportFile.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) {
+        importData(e.target.files[0]);
+        e.target.value = "";
+      }
+    });
+  }
+
+  function registerServiceWorker() {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+  }
+
+  // 앱 시작
+  processUrlHashParams();
+  bindEvents();
+  loadDeviceVoices();
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.onvoiceschanged = loadDeviceVoices;
+  }
+  renderAll();
+  registerServiceWorker();
+
+  if (!state.hideHelp && !state.settings.apiKey) {
+    setTimeout(() => openModal("modalHelp"), 400);
+  }
+})();

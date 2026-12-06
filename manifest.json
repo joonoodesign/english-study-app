@@ -1,0 +1,29 @@
+{
+  "name": "1분 영어 · Daily English Studio",
+  "short_name": "1분 영어",
+  "description": "영어일기·일상회화 1분 지문, Gemini 문법 해설 & 무한 다음 단계 생성, 1시간 연속재생 영어학습 앱",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#1e3a8a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
