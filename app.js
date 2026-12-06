@@ -407,6 +407,7 @@
       els.selectPause.value = String(state.settings.pauseMs);
     }
     updateAudioButtonsUI();
+    schedulePrefetchCurrentLesson();
   }
 
   function renderGrammar(lesson) {
@@ -672,47 +673,194 @@ ${userText}
     throw lastErr || new Error("Gemini TTS 생성 실패");
   }
 
-  async function fetchGeminiTtsBlob(lesson, voiceName) {
-    if (!hasGeminiAccess()) throw new Error("NO_API_KEY");
+  // 앱 자체 내장된 기본 6편 오디오 목록 (네트워크 API 대기 0.0초 즉시 재생!)
+  const BUNDLED_AUDIO_IDS = new Set([
+    "diary-step-1", "diary-step-2", "diary-step-3",
+    "conv-step-1", "conv-step-2", "conv-step-3"
+  ]);
+  const inFlightFullRequests = new Map();
 
-    const ttsModel = state.settings.ttsModel || DEFAULT_TTS_MODEL;
+  // ⚡ 1초 초고속 Chirp 3: HD 전체 오디오 요청 (실패 시 null 반환하여 청크 스트리밍으로 자동 폴백)
+  async function fetchFastChirpLessonBlob(lesson, voiceName) {
     const isConv = state.mode === "conversation" && lesson.sentences.some((s) => s.speaker);
-    const cacheKey = `${lesson.id}_${ttsModel}_${voiceName}_${isConv ? "conv2" : "mono"}_v4`;
+    const cacheKey = `${lesson.id}_fastchirp_${voiceName}_${isConv ? "conv2" : "mono"}_v12`;
 
     const cached = await getCachedAudioBlob(cacheKey);
     if (cached) return cached;
 
-    let promptText = "";
-    let speechConfig = {};
-
-    if (isConv) {
-      const voiceA = voiceName;
-      const voiceB = getCompanionVoice(voiceName);
-      const dialogueLines = lesson.sentences
-        .map((s) => `${s.speaker === "B" ? "Speaker2" : "Speaker1"}: ${s.en}`)
-        .join("\n");
-      promptText = `Audio Director Notes: Perform this everyday English conversation like two real American friends chatting naturally in real life. Use genuine warmth, natural conversational rhythm, subtle pauses, soft breathing, and authentic intonation — never robotic or textbook-like.\n\n${dialogueLines}`;
-      speechConfig = {
-        multiSpeakerVoiceConfig: {
-          speakerVoiceConfigs: [
-            { speaker: "Speaker1", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } } },
-            { speaker: "Speaker2", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } } }
-          ]
-        }
-      };
-    } else {
-      const bodyText = lesson.sentences.map((s) => s.en).join(" ");
-      promptText = `Audio Director Notes: Speak this personal English diary entry warmly and naturally, like a real native American English speaker sharing their day over coffee with a close friend. Use relaxed human pacing, genuine emotion, soft natural pauses between thoughts, and lifelike conversational intonation — never sound robotic or like an announcer.\n\n${bodyText}`;
-      speechConfig = {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName }
-        }
-      };
+    if (inFlightFullRequests.has(cacheKey)) {
+      return inFlightFullRequests.get(cacheKey);
     }
 
-    const blob = await requestGeminiTtsApi(promptText, speechConfig);
-    await putCachedAudioBlob(cacheKey, blob);
-    return blob;
+    const p = (async () => {
+      const apiKey = (state.settings.apiKey || "").trim();
+      let data = null;
+
+      if (apiKey) {
+        // 개인 API 키 직접 사용 시 Cloud TTS 직접 호출 (단일 화자)
+        if (!isConv) {
+          const url = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              input: { text: lesson.sentences.map((s) => s.en).join(" ") },
+              voice: { languageCode: "en-US", name: `en-US-Chirp3-HD-${voiceName}` },
+              audioConfig: { audioEncoding: "MP3" }
+            })
+          });
+          const j = await res.json().catch(() => ({}));
+          if (res.ok && j.audioContent) {
+            data = { ok: true, mimeType: "audio/mpeg", audioContent: j.audioContent };
+          }
+        }
+      } else if (DEFAULT_PROXY_URL) {
+        const res = await fetch(DEFAULT_PROXY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          redirect: "follow",
+          body: JSON.stringify({
+            action: "fast_tts",
+            isConv,
+            voiceA: voiceName,
+            voiceB: getCompanionVoice(voiceName),
+            sentences: lesson.sentences.map((s) => ({ speaker: s.speaker || "A", en: s.en }))
+          })
+        });
+        data = await res.json().catch(() => null);
+      }
+
+      if (!data || !data.ok || !data.audioContent) return null;
+
+      const bytes = base64ToUint8Array(data.audioContent);
+      let blob;
+      if (/pcm|L16/i.test(data.mimeType || "")) {
+        const rateMatch = (data.mimeType || "").match(/rate=(\d+)/i);
+        const sr = rateMatch ? Number(rateMatch[1]) : 16000;
+        blob = pcm16ToWavBlob(bytes, sr, 1);
+      } else {
+        blob = new Blob([bytes], { type: data.mimeType || "audio/mpeg" });
+      }
+      await putCachedAudioBlob(cacheKey, blob);
+      return blob;
+    })();
+
+    inFlightFullRequests.set(cacheKey, p);
+    try {
+      return await p;
+    } catch (_) {
+      return null;
+    } finally {
+      inFlightFullRequests.delete(cacheKey);
+    }
+  }
+
+  // 진행 중인 TTS 요청 중복 방지 맵 (프리페치 ↔ 재생 버튼 클릭 공유)
+  const inFlightChunkRequests = new Map();
+
+  function buildLessonChunks(lesson) {
+    const chunks = [];
+    const sents = lesson.sentences || [];
+    for (let i = 0; i < sents.length; i += 2) {
+      chunks.push({
+        chunkIdx: chunks.length,
+        startSentence: i,
+        sentences: sents.slice(i, i + 2)
+      });
+    }
+    return chunks;
+  }
+
+  async function fetchChunkTtsBlob(lesson, chunk, voiceName) {
+    if (!hasGeminiAccess()) throw new Error("NO_API_KEY");
+    const ttsModel = state.settings.ttsModel || DEFAULT_TTS_MODEL;
+    const isConv = state.mode === "conversation" && chunk.sentences.some((s) => s.speaker);
+    const cacheKey = `${lesson.id}_c${chunk.chunkIdx}_${ttsModel}_${voiceName}_${isConv ? "conv2" : "mono"}_v11`;
+
+    // 1) IndexedDB 영구 캐시 확인 (0.01초 즉시 반환)
+    const cached = await getCachedAudioBlob(cacheKey);
+    if (cached) return cached;
+
+    // 2) 이미 프리페치/병렬 요청 중이면 그 Promise를 그대로 이어받음 (중복 호출 0%)
+    if (inFlightChunkRequests.has(cacheKey)) {
+      return inFlightChunkRequests.get(cacheKey);
+    }
+
+    const reqPromise = (async () => {
+      let promptText = "";
+      let speechConfig = {};
+
+      if (isConv) {
+        const speakers = [...new Set(chunk.sentences.map((s) => s.speaker || "A"))];
+        if (speakers.length >= 2) {
+          const voiceA = voiceName;
+          const voiceB = getCompanionVoice(voiceName);
+          const lines = chunk.sentences
+            .map((s) => `${s.speaker === "B" ? "Speaker2" : "Speaker1"}: ${s.en}`)
+            .join("\n");
+          promptText = `Speak naturally like two friendly native speakers chatting:\n${lines}`;
+          speechConfig = {
+            multiSpeakerVoiceConfig: {
+              speakerVoiceConfigs: [
+                { speaker: "Speaker1", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } } },
+                { speaker: "Speaker2", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } } }
+              ]
+            }
+          };
+        } else {
+          const onlySpeaker = speakers[0];
+          const chosenVoice = onlySpeaker === "B" ? getCompanionVoice(voiceName) : voiceName;
+          const lines = chunk.sentences.map((s) => s.en).join(" ");
+          promptText = `Speak warmly and naturally like a native speaker in everyday conversation:\n${lines}`;
+          speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName: chosenVoice } } };
+        }
+      } else {
+        const lines = chunk.sentences.map((s) => s.en).join(" ");
+        promptText = `Read warmly and naturally like a native speaker talking to a friend:\n${lines}`;
+        speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName } } };
+      }
+
+      const blob = await requestGeminiTtsApi(promptText, speechConfig);
+      await putCachedAudioBlob(cacheKey, blob);
+      return blob;
+    })();
+
+    inFlightChunkRequests.set(cacheKey, reqPromise);
+    try {
+      return await reqPromise;
+    } finally {
+      inFlightChunkRequests.delete(cacheKey);
+    }
+  }
+
+  // 지문을 열면 재생 버튼을 누르기 전에 뒤에서 조용히 오디오를 미리 준비(Pre-fetch)
+  let prefetchTimer = null;
+  function schedulePrefetchCurrentLesson() {
+    clearTimeout(prefetchTimer);
+    const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
+    if (!voiceSetting.startsWith("gemini:") || !hasGeminiAccess()) return;
+
+    prefetchTimer = setTimeout(async () => {
+      const lesson = getCurrentLesson();
+      const voiceName = voiceSetting.split(":")[1] || "Zephyr";
+      // 내장 오디오가 있는 기본 레슨(Zephyr)은 API 호출 필요 없음!
+      if (BUNDLED_AUDIO_IDS.has(lesson.id) && voiceName === "Zephyr") return;
+
+      // 1순위: 1초 초고속 Chirp 3: HD 전체 오디오 프리페치 시도
+      const fastBlob = await fetchFastChirpLessonBlob(lesson, voiceName);
+      if (fastBlob) return;
+
+      // 2순위 폴백: 청크 프리페치
+      const chunks = buildLessonChunks(lesson);
+      if (!chunks.length) return;
+      try {
+        await fetchChunkTtsBlob(lesson, chunks[0], voiceName);
+        for (let i = 1; i < chunks.length; i++) {
+          if (getCurrentLesson().id !== lesson.id) break;
+          await fetchChunkTtsBlob(lesson, chunks[i], voiceName);
+        }
+      } catch (_) {}
+    }, 250);
   }
 
   async function fetchSingleSentenceGeminiBlob(lesson, idx, voiceName) {
@@ -899,37 +1047,45 @@ ${userText}
 
     if (isGeminiSelected) {
       const geminiVoice = voiceSetting.split(":")[1] || "Zephyr";
-      els.ttsLoadingBar.classList.remove("hidden");
-      try {
-        const wavBlob = await fetchGeminiTtsBlob(lesson, geminiVoice);
-        if (audioState.playSessionId !== sessionId) return;
-        els.ttsLoadingBar.classList.add("hidden");
-        playHtmlAudioBlob(wavBlob, lesson, sessionId);
-        if (loopMode) {
-          showToast("🎙️ 제미나이 사람 보이스 1시간 연속재생 시작!");
-        }
-        return;
-      } catch (err) {
-        if (audioState.playSessionId !== sessionId) return;
-        stopAudio(true);
-        showToast(`⚠️ 제미나이 음성 생성 실패: ${err.message}`, 4500);
+
+      if (loopMode) {
+        showToast("🎙️ 제미나이 사람 보이스 1시간 연속재생 시작!");
+      }
+
+      // ⚡ 1순위: 앱 자체 내장 오디오 (Step 1~3 기본 보이스) → 0.0초 즉시 재생!
+      if (BUNDLED_AUDIO_IDS.has(lesson.id) && geminiVoice === "Zephyr") {
+        playFullAudioSrc(`./audio/${lesson.id}.wav`, lesson, sessionId);
         return;
       }
+
+      // ⚡ 2순위: 1초 초고속 Chirp 3: HD 엔진 시도
+      els.ttsLoadingBar.classList.remove("hidden");
+      const fastBlob = await fetchFastChirpLessonBlob(lesson, geminiVoice);
+      if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+      if (fastBlob) {
+        els.ttsLoadingBar.classList.add("hidden");
+        if (audioState.currentBlobUrl) URL.revokeObjectURL(audioState.currentBlobUrl);
+        audioState.currentBlobUrl = URL.createObjectURL(fastBlob);
+        playFullAudioSrc(audioState.currentBlobUrl, lesson, sessionId);
+        return;
+      }
+
+      // ⚡ 3순위 폴백: 2문장 병렬 스트리밍 (Gemini 2.5 Flash TTS)
+      const chunks = buildLessonChunks(lesson);
+      if (!chunks.length) {
+        stopAudio(true);
+        return;
+      }
+      playGeminiChunkSequence(lesson, chunks, 0, geminiVoice, sessionId);
+      return;
     }
 
     // 사용자가 직접 '기기 기본 음성'을 고른 경우에만 기기 음성 재생
     startDeviceSpeechPlayback(sessionId, loopMode);
   }
 
-  function playHtmlAudioBlob(blob, lesson, sessionId) {
-    if (audioState.currentBlobUrl) {
-      URL.revokeObjectURL(audioState.currentBlobUrl);
-    }
-    const url = URL.createObjectURL(blob);
-    audioState.currentBlobUrl = url;
-
-    // 문장별 글자 비중으로 재생 중 문장 하이라이트 구간 계산
-    const lengths = lesson.sentences.map((s) => Math.max(10, (s.en || "").length));
+  function playFullAudioSrc(srcUrl, lesson, sessionId) {
+    const lengths = lesson.sentences.map((s) => Math.max(8, (s.en || "").length));
     const totalChars = lengths.reduce((a, b) => a + b, 0);
     const thresholds = [];
     let acc = 0;
@@ -939,9 +1095,10 @@ ${userText}
     }
 
     const audio = audioState.htmlAudio;
-    audio.src = url;
+    audio.src = srcUrl;
     audio.playbackRate = Number(state.settings.rate) || 0.95;
     setupMediaSession(lesson);
+    highlightActiveSentence(0);
 
     audio.ontimeupdate = () => {
       if (audioState.playSessionId !== sessionId || !audio.duration) return;
@@ -968,7 +1125,91 @@ ${userText}
       }
     };
 
-    audio.play().catch((err) => {
+    audio.play().catch(() => {
+      if (audioState.playSessionId !== sessionId) return;
+      showToast("⚠️ 오디오 재생이 차단되었습니다. 버튼을 한 번 더 눌러주세요.");
+      stopAudio(true);
+    });
+  }
+
+  async function playGeminiChunkSequence(lesson, chunks, chunkIdx, voiceName, sessionId) {
+    if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+
+    // 한 바퀴 완료 체크
+    if (chunkIdx >= chunks.length) {
+      if (audioState.isLooping && Date.now() < audioState.loopEndTime) {
+        audioState.loopCycle += 1;
+        els.loopCycleDisplay.textContent = `(${audioState.loopCycle}회차)`;
+        const gap = Number(state.settings.pauseMs) || 800;
+        audioState.nextSentenceTimeout = setTimeout(() => {
+          playGeminiChunkSequence(lesson, chunks, 0, voiceName, sessionId);
+        }, gap);
+      } else {
+        stopAudio(true);
+        showToast("✅ 1번 듣기가 완료되었습니다.");
+      }
+      return;
+    }
+
+    const chunk = chunks[chunkIdx];
+    els.ttsLoadingBar.classList.remove("hidden");
+
+    // 다음 청크 2개를 백그라운드에서 병렬로 미리 요청 시작! (듣는 동안 이미 도착)
+    for (let ahead = 1; ahead <= 2; ahead++) {
+      if (chunkIdx + ahead < chunks.length) {
+        fetchChunkTtsBlob(lesson, chunks[chunkIdx + ahead], voiceName).catch(() => {});
+      }
+    }
+
+    let wavBlob;
+    try {
+      wavBlob = await fetchChunkTtsBlob(lesson, chunk, voiceName);
+    } catch (err) {
+      if (audioState.playSessionId !== sessionId) return;
+      stopAudio(true);
+      showToast(`⚠️ 제미나이 음성 생성 실패: ${err.message}`, 4500);
+      return;
+    }
+
+    if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+    els.ttsLoadingBar.classList.add("hidden");
+
+    if (audioState.currentBlobUrl) {
+      URL.revokeObjectURL(audioState.currentBlobUrl);
+    }
+    const url = URL.createObjectURL(wavBlob);
+    audioState.currentBlobUrl = url;
+
+    // 현재 청크 내부 문장 하이라이트 구간 계산
+    const lengths = chunk.sentences.map((s) => Math.max(8, (s.en || "").length));
+    const totalChars = lengths.reduce((a, b) => a + b, 0);
+    const thresholds = [];
+    let acc = 0;
+    for (const len of lengths) {
+      acc += len;
+      thresholds.push(acc / totalChars);
+    }
+
+    const audio = audioState.htmlAudio;
+    audio.src = url;
+    audio.playbackRate = Number(state.settings.rate) || 0.95;
+    setupMediaSession(lesson);
+    highlightActiveSentence(chunk.startSentence);
+
+    audio.ontimeupdate = () => {
+      if (audioState.playSessionId !== sessionId || !audio.duration) return;
+      const ratio = audio.currentTime / audio.duration;
+      const localIdx = thresholds.findIndex((t) => ratio <= t);
+      const targetIdx = chunk.startSentence + (localIdx >= 0 ? localIdx : chunk.sentences.length - 1);
+      highlightActiveSentence(targetIdx);
+    };
+
+    audio.onended = () => {
+      if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
+      playGeminiChunkSequence(lesson, chunks, chunkIdx + 1, voiceName, sessionId);
+    };
+
+    audio.play().catch(() => {
       if (audioState.playSessionId !== sessionId) return;
       showToast("⚠️ 오디오 재생이 차단되었습니다. 버튼을 한 번 더 눌러주세요.");
       stopAudio(true);
