@@ -846,11 +846,7 @@ ${userText}
       // 내장 오디오가 있는 기본 레슨(Zephyr)은 API 호출 필요 없음!
       if (BUNDLED_AUDIO_IDS.has(lesson.id) && voiceName === "Zephyr") return;
 
-      // 1순위: 1초 초고속 Chirp 3: HD 전체 오디오 프리페치 시도
-      const fastBlob = await fetchFastChirpLessonBlob(lesson, voiceName);
-      if (fastBlob) return;
-
-      // 2순위 폴백: 청크 프리페치
+      // 청크 병렬 프리페치 (첫 2문장 최우선 준비 → 재생 클릭 시 대기시간 0초!)
       const chunks = buildLessonChunks(lesson);
       if (!chunks.length) return;
       try {
@@ -1058,19 +1054,7 @@ ${userText}
         return;
       }
 
-      // ⚡ 2순위: 1초 초고속 Chirp 3: HD 엔진 시도
-      els.ttsLoadingBar.classList.remove("hidden");
-      const fastBlob = await fetchFastChirpLessonBlob(lesson, geminiVoice);
-      if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
-      if (fastBlob) {
-        els.ttsLoadingBar.classList.add("hidden");
-        if (audioState.currentBlobUrl) URL.revokeObjectURL(audioState.currentBlobUrl);
-        audioState.currentBlobUrl = URL.createObjectURL(fastBlob);
-        playFullAudioSrc(audioState.currentBlobUrl, lesson, sessionId);
-        return;
-      }
-
-      // ⚡ 3순위 폴백: 2문장 병렬 스트리밍 (Gemini 2.5 Flash TTS)
+      // ⚡ 2순위: 신규 단계는 2문장 병렬 분할 스트리밍으로 첫 문장 도착 즉시 재생!
       const chunks = buildLessonChunks(lesson);
       if (!chunks.length) {
         stopAudio(true);
