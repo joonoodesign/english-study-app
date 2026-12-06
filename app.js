@@ -5,7 +5,7 @@
   const AUDIO_DB_NAME = "joonoo_1min_english_audio_cache";
   const AUDIO_STORE = "wav_blobs";
   const ONE_HOUR_MS = 60 * 60 * 1000;
-  const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+  const DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts";
 
   // 기본 상태 구조
   const defaultState = {
@@ -17,9 +17,10 @@
     settings: {
       apiKey: "",
       model: "gemini-2.5-flash",
+      ttsModel: DEFAULT_TTS_MODEL,
       difficulty: "auto",
       rate: 0.95,
-      voiceName: "gemini:Kore",
+      voiceName: "gemini:Zephyr",
       pauseMs: 800,
       ghSyncToken: ""
     },
@@ -97,6 +98,7 @@
     inputApiKey: $("inputApiKey"),
     btnToggleKeyVis: $("btnToggleKeyVis"),
     selectModel: $("selectModel"),
+    selectTtsModel: $("selectTtsModel"),
     selectDifficulty: $("selectDifficulty"),
     inputGhSync: $("inputGhSync"),
     btnExportData: $("btnExportData"),
@@ -122,7 +124,10 @@
       const parsed = JSON.parse(raw);
       const mergedSettings = { ...defaultState.settings, ...(parsed.settings || {}) };
       if (!mergedSettings.voiceName || mergedSettings.voiceName === "auto") {
-        mergedSettings.voiceName = "gemini:Kore";
+        mergedSettings.voiceName = "gemini:Zephyr";
+      }
+      if (!mergedSettings.ttsModel) {
+        mergedSettings.ttsModel = DEFAULT_TTS_MODEL;
       }
       return {
         ...defaultState,
@@ -460,22 +465,69 @@
   }
 
   function getCompanionVoice(primaryVoice) {
-    const femaleVoices = ["Kore", "Aoede", "Leda", "Zephyr"];
-    return femaleVoices.includes(primaryVoice) ? "Puck" : "Kore";
+    const femaleVoices = ["Zephyr", "Sulafat", "Aoede", "Kore", "Leda"];
+    return femaleVoices.includes(primaryVoice) ? "Puck" : "Zephyr";
+  }
+
+  async function requestGeminiTtsApi(promptText, speechConfig, apiKey) {
+    const primaryTts = state.settings.ttsModel || DEFAULT_TTS_MODEL;
+    const candidates = [primaryTts, "gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]
+      .filter((v, i, a) => a.indexOf(v) === i);
+
+    let lastErr = null;
+    for (const model of candidates) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: promptText }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig
+          }
+        })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (data.error && data.error.message) || `HTTP ${res.status}`;
+        if (res.status === 400 || res.status === 401 || res.status === 403) {
+          throw new Error(`API 키 오류: ${msg}`);
+        }
+        lastErr = new Error(msg);
+        continue;
+      }
+
+      const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && p.inlineData.data);
+      if (!part) {
+        lastErr = new Error("오디오 데이터가 비어 있습니다.");
+        continue;
+      }
+
+      const mime = part.inlineData.mimeType || "audio/L16;codec=pcm;rate=24000";
+      const bytes = base64ToUint8Array(part.inlineData.data);
+      if (/pcm|L16/i.test(mime)) {
+        const rateMatch = mime.match(/rate=(\d+)/i);
+        const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+        return pcm16ToWavBlob(bytes, sampleRate, 1);
+      }
+      return new Blob([bytes], { type: mime });
+    }
+    throw lastErr || new Error("Gemini TTS 생성 실패");
   }
 
   async function fetchGeminiTtsBlob(lesson, voiceName) {
     const apiKey = (state.settings.apiKey || "").trim();
     if (!apiKey) throw new Error("NO_API_KEY");
 
+    const ttsModel = state.settings.ttsModel || DEFAULT_TTS_MODEL;
     const isConv = state.mode === "conversation" && lesson.sentences.some((s) => s.speaker);
-    const cacheKey = `${lesson.id}_${voiceName}_${isConv ? "conv2" : "mono"}_v2`;
+    const cacheKey = `${lesson.id}_${ttsModel}_${voiceName}_${isConv ? "conv2" : "mono"}_v3`;
 
-    // 1) 캐시 확인 (이미 생성된 오디오면 0.01초 즉시 반환, API 비용 0원)
     const cached = await getCachedAudioBlob(cacheKey);
     if (cached) return cached;
 
-    // 2) Gemini 2.5 Flash Native Audio TTS 요청 생성
     let promptText = "";
     let speechConfig = {};
 
@@ -483,20 +535,20 @@
       const voiceA = voiceName;
       const voiceB = getCompanionVoice(voiceName);
       const dialogueLines = lesson.sentences
-        .map((s) => `${s.speaker === "B" ? "SpeakerB" : "SpeakerA"}: ${s.en}`)
+        .map((s) => `${s.speaker === "B" ? "Speaker2" : "Speaker1"}: ${s.en}`)
         .join("\n");
-      promptText = `Speak the following everyday English conversation naturally like two real friends talking in daily life, with warm human emotion, realistic pacing, and natural intonation:\n\n${dialogueLines}`;
+      promptText = `Audio Director Notes: Perform this everyday English conversation like two real American friends chatting naturally in real life. Use genuine warmth, natural conversational rhythm, subtle pauses, soft breathing, and authentic intonation — never robotic or textbook-like.\n\n${dialogueLines}`;
       speechConfig = {
         multiSpeakerVoiceConfig: {
           speakerVoiceConfigs: [
-            { speaker: "SpeakerA", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } } },
-            { speaker: "SpeakerB", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } } }
+            { speaker: "Speaker1", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceA } } },
+            { speaker: "Speaker2", voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceB } } }
           ]
         }
       };
     } else {
       const bodyText = lesson.sentences.map((s) => s.en).join(" ");
-      promptText = `Read the following personal English diary entry warmly and naturally like a native speaker sharing their day with a close friend, using natural breathing, friendly tone, and clear pronunciation:\n\n${bodyText}`;
+      promptText = `Audio Director Notes: Speak this personal English diary entry warmly and naturally, like a real native American English speaker sharing their day over coffee with a close friend. Use relaxed human pacing, genuine emotion, soft natural pauses between thoughts, and lifelike conversational intonation — never sound robotic or like an announcer.\n\n${bodyText}`;
       speechConfig = {
         voiceConfig: {
           prebuiltVoiceConfig: { voiceName }
@@ -504,40 +556,25 @@
       };
     }
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TTS_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: promptText }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig
-        }
-      })
-    });
+    const blob = await requestGeminiTtsApi(promptText, speechConfig, apiKey);
+    await putCachedAudioBlob(cacheKey, blob);
+    return blob;
+  }
 
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = (data.error && data.error.message) || `HTTP ${res.status}`;
-      throw new Error(msg);
-    }
+  async function fetchSingleSentenceGeminiBlob(lesson, idx, voiceName) {
+    const apiKey = (state.settings.apiKey || "").trim();
+    if (!apiKey) throw new Error("NO_API_KEY");
+    const sentence = lesson.sentences[idx];
+    const actualVoice = sentence.speaker === "B" ? getCompanionVoice(voiceName) : voiceName;
+    const ttsModel = state.settings.ttsModel || DEFAULT_TTS_MODEL;
+    const cacheKey = `${lesson.id}_s${idx}_${ttsModel}_${actualVoice}_v3`;
 
-    const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && p.inlineData.data);
-    if (!part) throw new Error("오디오 데이터가 비어 있습니다.");
+    const cached = await getCachedAudioBlob(cacheKey);
+    if (cached) return cached;
 
-    const mime = part.inlineData.mimeType || "audio/L16;codec=pcm;rate=24000";
-    const bytes = base64ToUint8Array(part.inlineData.data);
-
-    let blob;
-    if (/pcm|L16/i.test(mime)) {
-      const rateMatch = mime.match(/rate=(\d+)/i);
-      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-      blob = pcm16ToWavBlob(bytes, sampleRate, 1);
-    } else {
-      blob = new Blob([bytes], { type: mime });
-    }
-
+    const promptText = `Speak this single English sentence naturally, warmly, and conversationally like a real native speaker talking to a friend:\n\n${sentence.en}`;
+    const speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName: actualVoice } } };
+    const blob = await requestGeminiTtsApi(promptText, speechConfig, apiKey);
     await putCachedAudioBlob(cacheKey, blob);
     return blob;
   }
@@ -687,21 +724,29 @@
 
     const sessionId = ++audioState.playSessionId;
     const lesson = getCurrentLesson();
-    const voiceSetting = state.settings.voiceName || "gemini:Kore";
-    const wantGemini = voiceSetting.startsWith("gemini:") && !!(state.settings.apiKey || "").trim();
+    const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
+    const isGeminiSelected = voiceSetting.startsWith("gemini:");
+    const hasApiKey = !!(state.settings.apiKey || "").trim();
+
+    // 진짜 제미나이 보이스 선택했는데 API 키가 없으면 기계음으로 몰래 틀지 않고 즉시 안내!
+    if (isGeminiSelected && !hasApiKey) {
+      openModal("modalSettings");
+      showToast("🎙️ 제미나이 사람 보이스를 들으려면 먼저 Gemini API 키를 입력해 주세요!", 4200);
+      return;
+    }
 
     audioState.isPlaying = true;
     audioState.isLooping = loopMode;
     audioState.loopCycle = 1;
-    audioState.engine = wantGemini ? "gemini" : "device";
+    audioState.engine = isGeminiSelected ? "gemini" : "device";
 
     if (loopMode) {
       setupLoopTimer(sessionId);
     }
     updateAudioButtonsUI();
 
-    if (wantGemini) {
-      const geminiVoice = voiceSetting.split(":")[1] || "Kore";
+    if (isGeminiSelected) {
+      const geminiVoice = voiceSetting.split(":")[1] || "Zephyr";
       els.ttsLoadingBar.classList.remove("hidden");
       try {
         const wavBlob = await fetchGeminiTtsBlob(lesson, geminiVoice);
@@ -709,22 +754,18 @@
         els.ttsLoadingBar.classList.add("hidden");
         playHtmlAudioBlob(wavBlob, lesson, sessionId);
         if (loopMode) {
-          showToast("🎙️ AI 원어민 1시간 연속재생 시작! (잠금화면에서도 계속 재생)");
+          showToast("🎙️ 제미나이 사람 보이스 1시간 연속재생 시작!");
         }
         return;
       } catch (err) {
         if (audioState.playSessionId !== sessionId) return;
-        els.ttsLoadingBar.classList.add("hidden");
-        console.warn("Gemini TTS 실패, 기기 음성으로 자동 전환:", err);
-        showToast(`⚠️ AI 음성 전환 오류로 기기 음성으로 재생합니다. (${err.message.slice(0, 40)})`, 3500);
-        audioState.engine = "device";
-        updateAudioButtonsUI();
+        stopAudio(true);
+        showToast(`⚠️ 제미나이 음성 생성 실패: ${err.message}`, 4500);
+        return;
       }
-    } else if (voiceSetting.startsWith("gemini:") && !(state.settings.apiKey || "").trim()) {
-      showToast("💡 ⚙️ 설정에 Gemini API 키를 넣으면 진짜 사람 같은 AI 원어민 대화로 들을 수 있어요!", 3500);
     }
 
-    // 기기 기본 음성 폴백 실행
+    // 사용자가 직접 '기기 기본 음성'을 고른 경우에만 기기 음성 재생
     startDeviceSpeechPlayback(sessionId, loopMode);
   }
 
@@ -804,14 +845,57 @@
     playDeviceSentenceSequence(0, sessionId);
   }
 
-  function playSingleSentence(idx) {
-    if (!("speechSynthesis" in window)) return;
+  async function playSingleSentence(idx) {
+    unlockMobileAudio();
     stopAudio(true);
 
     const lesson = getCurrentLesson();
     const sentence = lesson.sentences[idx];
     if (!sentence) return;
 
+    const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
+    const isGeminiSelected = voiceSetting.startsWith("gemini:");
+    const hasApiKey = !!(state.settings.apiKey || "").trim();
+
+    if (isGeminiSelected) {
+      if (!hasApiKey) {
+        openModal("modalSettings");
+        showToast("🎙️ 제미나이 사람 보이스로 들으려면 먼저 Gemini API 키를 입력해 주세요!", 4000);
+        return;
+      }
+      const sessionId = ++audioState.playSessionId;
+      audioState.isPlaying = true;
+      audioState.isLooping = false;
+      audioState.engine = "gemini";
+      updateAudioButtonsUI();
+      highlightActiveSentence(idx);
+      els.ttsLoadingBar.classList.remove("hidden");
+
+      try {
+        const geminiVoice = voiceSetting.split(":")[1] || "Zephyr";
+        const wavBlob = await fetchSingleSentenceGeminiBlob(lesson, idx, geminiVoice);
+        if (audioState.playSessionId !== sessionId) return;
+        els.ttsLoadingBar.classList.add("hidden");
+
+        if (audioState.currentBlobUrl) URL.revokeObjectURL(audioState.currentBlobUrl);
+        audioState.currentBlobUrl = URL.createObjectURL(wavBlob);
+        const audio = audioState.htmlAudio;
+        audio.src = audioState.currentBlobUrl;
+        audio.playbackRate = Number(state.settings.rate) || 0.95;
+        audio.ontimeupdate = null;
+        audio.onended = () => {
+          if (audioState.playSessionId === sessionId) stopAudio(true);
+        };
+        audio.play().catch(() => stopAudio(true));
+      } catch (err) {
+        if (audioState.playSessionId !== sessionId) return;
+        stopAudio(true);
+        showToast(`⚠️ 문장 음성 생성 실패: ${err.message}`, 4000);
+      }
+      return;
+    }
+
+    if (!("speechSynthesis" in window)) return;
     const sessionId = ++audioState.playSessionId;
     audioState.isPlaying = true;
     audioState.isLooping = false;
@@ -1139,6 +1223,7 @@ grammar.items는 4~5개로 작성하세요.
     if (id === "modalSettings") {
       els.inputApiKey.value = state.settings.apiKey || "";
       els.selectModel.value = state.settings.model || "gemini-2.5-flash";
+      els.selectTtsModel.value = state.settings.ttsModel || DEFAULT_TTS_MODEL;
       els.selectDifficulty.value = state.settings.difficulty || "auto";
       els.inputGhSync.value = state.settings.ghSyncToken || "";
     } else if (id === "modalStepList") {
@@ -1362,6 +1447,7 @@ grammar.items는 4~5개로 작성하세요.
     els.btnSaveSettings.addEventListener("click", () => {
       state.settings.apiKey = els.inputApiKey.value.trim();
       state.settings.model = els.selectModel.value;
+      state.settings.ttsModel = els.selectTtsModel.value;
       state.settings.difficulty = els.selectDifficulty.value;
       state.settings.ghSyncToken = els.inputGhSync.value.trim();
       saveState();

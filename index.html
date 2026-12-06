@@ -164,12 +164,14 @@
         <label class="mini-select-wrap">
           <span>음성</span>
           <select id="selectVoice" class="mini-select">
-            <option value="gemini:Kore">✨ AI 원어민 (Kore·여)</option>
-            <option value="gemini:Aoede">✨ AI 원어민 (Aoede·여)</option>
-            <option value="gemini:Puck">✨ AI 원어민 (Puck·남)</option>
-            <option value="gemini:Charon">✨ AI 원어민 (Charon·남)</option>
-            <option value="gemini:Fenrir">✨ AI 원어민 (Fenrir·남)</option>
-            <option value="device:auto">📱 기기 기본 음성</option>
+            <option value="gemini:Zephyr">✨ 제미나이 (Zephyr·밝은여)</option>
+            <option value="gemini:Sulafat">✨ 제미나이 (Sulafat·따뜻여)</option>
+            <option value="gemini:Aoede">✨ 제미나이 (Aoede·부드러운여)</option>
+            <option value="gemini:Kore">✨ 제미나이 (Kore·차분여)</option>
+            <option value="gemini:Puck">✨ 제미나이 (Puck·활기찬남)</option>
+            <option value="gemini:Fenrir">✨ 제미나이 (Fenrir·친근남)</option>
+            <option value="gemini:Charon">✨ 제미나이 (Charon·차분남)</option>
+            <option value="device:auto">📱 기기 기본 음성(기계음)</option>
           </select>
         </label>
         <label class="mini-select-wrap">
@@ -221,11 +223,19 @@
         </div>
 
         <div class="form-group">
-          <label for="selectModel"><strong>Gemini 모델</strong></label>
+          <label for="selectModel"><strong>Gemini 문법/지문 생성 모델</strong></label>
           <select id="selectModel" class="text-input">
             <option value="gemini-2.5-flash">gemini-2.5-flash (추천 · 빠르고 정확)</option>
             <option value="gemini-2.0-flash">gemini-2.0-flash (안정형)</option>
             <option value="gemini-2.5-pro">gemini-2.5-pro (심화 문법 분석)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="selectTtsModel"><strong>제미나이 사람 보이스(TTS) 품질</strong></label>
+          <select id="selectTtsModel" class="text-input">
+            <option value="gemini-2.5-flash-preview-tts">Gemini 2.5 Flash TTS (추천 · 빠르고 매우 자연스러움)</option>
+            <option value="gemini-2.5-pro-preview-tts">Gemini 2.5 Pro TTS (최고급 · 실제 사람 대화 억양)</option>
           </select>
         </div>
 
@@ -330,7 +340,7 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+  <script src="data.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
