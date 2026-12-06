@@ -1508,39 +1508,143 @@ grammar.items는 4~5개로 작성하세요.
     }
   }
 
-  // PWA 바탕화면(홈 화면) 원클릭 설치 지원
+  // PWA 기기 자동 인식 & 원클릭 바탕화면(홈 화면) 설치 엔진
   let deferredInstallPrompt = null;
-  function initInstallPrompt() {
+
+  function detectClientEnv() {
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/i.test(ua);
+    const isInApp = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line/i.test(ua);
     const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-    if (isStandalone && els.btnInstallApp) {
-      els.btnInstallApp.classList.add("hidden");
+    return { isIOS, isAndroid, isInApp, isStandalone };
+  }
+
+  function renderDeviceInstallModal(env) {
+    const titleEl = $("installModalTitle");
+    const bodyEl = $("installModalBody");
+    if (!titleEl || !bodyEl) return;
+
+    if (env.isIOS) {
+      titleEl.textContent = "🍎 아이폰 홈 화면에 앱으로 추가";
+      bodyEl.innerHTML = `
+        <div class="tut-step">
+          <span class="tut-num">1</span>
+          <div><strong>하단 공유 버튼(⬆️) 터치</strong><p>Safari 화면 맨 아래 가운데의 <strong>공유(네모+화살표)</strong> 아이콘을 누르세요.</p></div>
+        </div>
+        <div class="tut-step">
+          <span class="tut-num">2</span>
+          <div><strong>[홈 화면에 추가] → [추가]</strong><p>메뉴를 살짝 올려 <strong>홈 화면에 추가</strong>를 누르면 바탕화면에 '1분 영어' 앱 아이콘이 생성됩니다.</p></div>
+        </div>
+      `;
+    } else if (env.isAndroid) {
+      titleEl.textContent = "🤖 갤럭시 바탕화면에 앱 설치";
+      bodyEl.innerHTML = `
+        <div class="tut-step">
+          <span class="tut-num">1</span>
+          <div><strong>브라우저 메뉴 열기</strong><p>우측 상단 <strong>메뉴(⋮)</strong> (삼성 인터넷은 하단 <strong>≡</strong>)를 누르세요.</p></div>
+        </div>
+        <div class="tut-step">
+          <span class="tut-num">2</span>
+          <div><strong>[앱 설치] 또는 [홈 화면에 추가]</strong><p>터치 후 <strong>설치</strong>를 누르면 바탕화면에 앱 아이콘이 바로 만들어집니다.</p></div>
+        </div>
+      `;
+    } else {
+      titleEl.textContent = "💻 PC 바탕화면에 앱 설치";
+      bodyEl.innerHTML = `
+        <div class="tut-step">
+          <span class="tut-num">1</span>
+          <div><strong>주소창 오른쪽 설치 아이콘 클릭</strong><p>Chrome / Edge 주소창 오른쪽 끝의 <strong>앱 설치(⊕ / 모니터)</strong> 버튼을 누르면 바탕화면에 바로 설치됩니다.</p></div>
+        </div>
+      `;
+    }
+  }
+
+  function initInstallPrompt() {
+    const env = detectClientEnv();
+    const banner = $("installSmartBanner");
+    const titleEl = $("installSmartTitle");
+    const descEl = $("installSmartDesc");
+    const btnNow = $("btnSmartInstallNow");
+    const btnDismiss = $("btnDismissInstall");
+
+    if (env.isStandalone) {
+      if (els.btnInstallApp) els.btnInstallApp.classList.add("hidden");
+      if (banner) banner.classList.add("hidden");
+      return;
+    }
+
+    // 기기 자동 인식 배너 문구 세팅
+    const dismissed = sessionStorage.getItem("install_banner_dismissed") === "1";
+    if (banner && !dismissed) {
+      if (env.isAndroid && env.isInApp) {
+        titleEl.textContent = "갤럭시 Chrome으로 열어 앱 설치";
+        descEl.textContent = "버튼을 누르면 Chrome으로 이동해 바로 설치할 수 있어요";
+        btnNow.textContent = "Chrome 열기";
+      } else if (env.isIOS) {
+        titleEl.textContent = "아이폰 홈 화면에 앱으로 저장";
+        descEl.textContent = "바탕화면에 아이콘을 만들어 앱처럼 바로 실행하세요";
+        btnNow.textContent = "추가 방법";
+      } else if (env.isAndroid) {
+        titleEl.textContent = "갤럭시 바탕화면에 앱 설치";
+        descEl.textContent = "버튼 한 번으로 홈 화면에 앱 아이콘을 만듭니다";
+        btnNow.textContent = "바로 설치";
+      } else {
+        titleEl.textContent = "PC 바탕화면에 앱으로 설치";
+        descEl.textContent = "독립 앱 창으로 바탕화면에 바로 추가합니다";
+        btnNow.textContent = "바로 설치";
+      }
+      banner.classList.remove("hidden");
+    }
+
+    if (btnDismiss && banner) {
+      btnDismiss.addEventListener("click", () => {
+        banner.classList.add("hidden");
+        sessionStorage.setItem("install_banner_dismissed", "1");
+      });
     }
 
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
       if (els.btnInstallApp) els.btnInstallApp.classList.remove("hidden");
+      if (banner && !dismissed) {
+        btnNow.textContent = "1초 설치";
+        banner.classList.remove("hidden");
+      }
     });
 
     window.addEventListener("appinstalled", () => {
       deferredInstallPrompt = null;
       if (els.btnInstallApp) els.btnInstallApp.classList.add("hidden");
+      if (banner) banner.classList.add("hidden");
       showToast("🎉 바탕화면에 '1분 영어' 앱이 설치되었습니다!");
     });
 
-    if (els.btnInstallApp) {
-      els.btnInstallApp.addEventListener("click", async () => {
-        if (deferredInstallPrompt) {
-          deferredInstallPrompt.prompt();
-          const choice = await deferredInstallPrompt.userChoice.catch(() => null);
-          if (choice && choice.outcome === "accepted") {
-            deferredInstallPrompt = null;
-          }
-        } else {
-          openModal("modalInstall");
+    const handleInstallClick = async () => {
+      // 1) Chrome/Edge 자동 원클릭 설치 팝업 지원 시 즉시 실행!
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+        if (choice && choice.outcome === "accepted") {
+          deferredInstallPrompt = null;
+          if (banner) banner.classList.add("hidden");
         }
-      });
-    }
+        return;
+      }
+      // 2) 갤럭시 카톡/네이버 인앱 브라우저일 때 자동으로 Chrome 앱으로 점프!
+      if (env.isAndroid && env.isInApp) {
+        const cleanUrl = window.location.href.replace(/^https?:\/\//i, "");
+        window.location.href = `intent://${cleanUrl}#Intent;scheme=https;package=com.android.chrome;end`;
+        return;
+      }
+      // 3) 아이폰 Safari 등 기기 맞춤 2단계 안내
+      renderDeviceInstallModal(env);
+      openModal("modalInstall");
+    };
+
+    if (els.btnInstallApp) els.btnInstallApp.addEventListener("click", handleInstallClick);
+    if (btnNow) btnNow.addEventListener("click", handleInstallClick);
   }
 
   // 앱 시작
