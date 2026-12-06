@@ -2043,3 +2043,182 @@ html, body {
   max-width: 90vw;
   text-align: center;
 }
+
+/* ========================================================= */
+/* v17: ⚡ 만능동사 · 🦴 12문장 어순뼈대 · ⚡ 2초 순발력 · 🧩 어순청크 */
+/* ========================================================= */
+
+/* ⚡ 만능동사 6 티어 박스 (주황) */
+.tier-box.tier-power {
+  border-left: 4px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+}
+.tier-dot-power {
+  background: #f59e0b;
+}
+.tier-box.tier-power .tier-badge-label {
+  color: #b45309;
+  flex-wrap: wrap;
+}
+[data-theme="dark"] .tier-box.tier-power .tier-badge-label {
+  color: #fbbf24;
+}
+.power-verbs-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+.fb-box.fb-power {
+  border-left: 4px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+/* 🦴 나만의 12문장 카드 */
+.bones-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.bones-keyword-input {
+  margin-top: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.btn-bones-regen {
+  width: 100%;
+  margin-top: 8px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.bones-btn-row .btn-play-loop .btn-label {
+  white-space: normal;
+  line-height: 1.25;
+  text-align: left;
+}
+.bone-label {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* 🧩 어순 청크 */
+.chunk {
+  white-space: normal;
+}
+.chunk-sep {
+  color: var(--accent);
+  font-weight: 900;
+  padding: 0 1px;
+}
+
+/* 뷰모드: ko는 항상 DOM에 있고 CSS로 숨김 (⚡순발력 우선 규칙이 아래에서 덮어씀) */
+.sentence-list.vm-en .sentence-ko {
+  display: none;
+}
+
+/* ⚡ 2초 순발력: 제시 단계 = 한국어 선명 + 영어 가림 (뷰모드 무관) */
+.sentence-item {
+  position: relative;
+}
+.sentence-item.reflex-prompt .sentence-en {
+  filter: blur(8px) !important;
+  opacity: 0.35;
+  user-select: none;
+}
+.sentence-item.reflex-prompt .sentence-ko {
+  display: block !important;
+  filter: none !important;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+/* 공개 단계 = 영어 공개 (귀뚫기 모드여도) */
+.sentence-item.reflex-reveal .sentence-en,
+.sentence-item.reflex-reveal .sentence-ko {
+  filter: none !important;
+  opacity: 1 !important;
+}
+.sentence-item.reflex-reveal .sentence-ko {
+  display: block !important;
+}
+.reflex-badge {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reflex-badge.reveal {
+  background: var(--success);
+}
+
+/* 하단 도크: ⚡2초 토글 + 1번 듣기 + 연속재생 (390px 1줄 수용) */
+.audio-buttons-row {
+  grid-template-columns: 64px 0.95fr 1.45fr;
+  gap: 7px;
+}
+.audio-buttons-row .btn-play-once,
+.audio-buttons-row .btn-play-loop {
+  padding: 12px 8px;
+  font-size: 13.5px;
+  gap: 5px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.btn-reflex-toggle {
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 6px 2px;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+.btn-reflex-toggle:active {
+  transform: scale(0.96);
+}
+.btn-reflex-toggle .reflex-top {
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.btn-reflex-toggle .reflex-state {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+}
+.btn-reflex-toggle.on {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  border-color: #d97706;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.3);
+}

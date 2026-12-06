@@ -11,6 +11,38 @@ window.BUNDLED_AUDIO_MARKS = {
   "conv-step-3": [2.77, 5.4, 7.6, 10.48, 12.71, 14.68, 16.63]
 };
 
+// v17: 팀 페리스 12문장 어순 해체법 기반 『나만의 12문장 어순 뼈대』 프레임 (번호·구조 고정)
+window.BONES_FRAMEWORK = [
+  { boneNo: 1, boneKey: "state", boneLabel: "상태 be동사", guide: "주어 + be + 형용사/명사 (조동사 금지)" },
+  { boneNo: 2, boneKey: "possess", boneLabel: "소유 's", guide: "명사's + 명사 (조동사 금지)" },
+  { boneNo: 3, boneKey: "give-ab", boneLabel: "4형식 give A B", guide: "주어 + give/send/show 등 + 사람(명사) + 물건, 전치사 to/for 금지" },
+  { boneNo: 4, boneKey: "give-him", boneLabel: "대명사 give him B", guide: "주어 + 동사 + him/her/them/me/us + 물건, 전치사 to/for 금지" },
+  { boneNo: 5, boneKey: "give-it-to", boneLabel: "3형식 give it to A", guide: "주어(또는 명령문) + 동사 + it/them + to + 사람" },
+  { boneNo: 6, boneKey: "person", boneLabel: "주어·목적어 인칭변화", guide: "한 문장 안에 주격(I/she/they)과 목적격(me/her/them)이 함께 바뀌어 등장" },
+  { boneNo: 7, boneKey: "question", boneLabel: "의문문 도치", guide: "be/do가 주어 앞 + 물음표" },
+  { boneNo: 8, boneKey: "plural", boneLabel: "복수형·수일치", guide: "복수 명사 + are/were/have" },
+  { boneNo: 9, boneKey: "negative", boneLabel: "부정 don't/didn't", guide: "don't / doesn't / didn't" },
+  { boneNo: 10, boneKey: "cant", boneLabel: "능력부정 can't", guide: "can't" },
+  { boneNo: 11, boneKey: "must-want", boneLabel: "의무·희망 must/want to", guide: "must / have to / want to" },
+  { boneNo: 12, boneKey: "future", boneLabel: "미래 going to/will", guide: "be going to / will" }
+];
+
+// 처음부터 바로 학습·재생 가능한 실용 직장·일상 기본 12문장
+window.DEFAULT_12_BONES = [
+  { boneNo: 1, en: "The new design is really clean.", ko: "새 디자인이 정말 깔끔해요." },
+  { boneNo: 2, en: "This is my manager's laptop.", ko: "이건 우리 팀장님 노트북이에요." },
+  { boneNo: 3, en: "I gave the client the final draft.", ko: "고객에게 최종 시안을 줬어요." },
+  { boneNo: 4, en: "I sent him the file this morning.", ko: "오늘 아침에 그에게 파일을 보냈어요." },
+  { boneNo: 5, en: "Please give it to the designer.", ko: "그걸 디자이너에게 전해 주세요." },
+  { boneNo: 6, en: "She called me, and I called her back.", ko: "그녀가 내게 전화했고, 내가 다시 걸었어요." },
+  { boneNo: 7, en: "Is the meeting at three today?", ko: "오늘 회의가 3시인가요?" },
+  { boneNo: 8, en: "The samples are on your desk.", ko: "샘플들은 책상 위에 있어요." },
+  { boneNo: 9, en: "I didn't get your email yesterday.", ko: "어제 메일을 못 받았어요." },
+  { boneNo: 10, en: "I can't make it to lunch today.", ko: "오늘 점심에 못 갈 것 같아요." },
+  { boneNo: 11, en: "I want to finish this before I go home.", ko: "퇴근 전에 이거 끝내고 싶어요." },
+  { boneNo: 12, en: "I'm going to call you tomorrow morning.", ko: "내일 아침에 전화드릴게요." }
+];
+
 window.CURRICULUM_ROADMAP = {
   diary: [
     { step: 1, level: "중학 1단계 (A1)", goal: "be동사 과거형(was/were)으로 오늘 날씨와 기분 돌아보기", guide: "한 문장 5~8단어, 모든 문장을 be동사 과거형(was, were)으로 작성해 하루를 돌아보는 쉬운 첫 일기" },

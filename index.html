@@ -7,13 +7,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="1분 영어" />
-  <meta name="app-version" content="v16 LIVE_V16_OK chirp3-hd-fast-tts" />
-  <meta name="description" content="한국어로 말하면 즉시 3단 영어 번역 &amp; 내 말 패턴 자동 누적, 영어일기·일상회화 1시간 연속재생 영어학습 앱" />
+  <meta name="app-version" content="v17 LIVE_V17_OK power-verbs-12bones-reflex-chunks" />
+  <meta name="description" content="한국어로 말하면 즉시 4단 영어 번역(⚡만능동사 6) &amp; 내 말 패턴 자동 누적, 나만의 12문장 어순 뼈대·⚡2초 순발력·어순청크, 영어일기·일상회화 1시간 연속재생 영어학습 앱" />
   <title>1분 영어 · Daily English Studio</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -90,9 +90,9 @@
         <div class="dna-card speak-capture-card">
           <div class="speak-hero-head">
             <div>
-              <span class="pill pill-primary">v16 실시간 말버릇 코치</span>
+              <span class="pill pill-primary">v17 실시간 말버릇 코치</span>
               <h2 class="dna-card-title">🎤 지금 하고 싶은 한국어를 말해보세요</h2>
-              <p class="dna-card-sub">쉬운 기본 · 원어민 실전 · 고급 어휘 3단계로 즉시 번역하고 나의 영어 패턴 DNA에 자동 적립합니다.</p>
+              <p class="dna-card-sub">쉬운 기본 · 원어민 실전 · ⚡만능동사 6개 · 고급 어휘 4단계로 즉시 번역하고 나의 영어 패턴 DNA에 자동 적립합니다.</p>
             </div>
           </div>
 
@@ -125,7 +125,7 @@
 
           <div id="speakLoading" class="loading-box hidden">
             <div class="spinner"></div>
-            <p>Gemini가 3단계 원어민 표현과 내 말버릇 패턴을 분석하고 있습니다...</p>
+            <p>Gemini가 4단계 원어민 표현(⚡만능동사 포함)과 내 말버릇 패턴을 분석하고 있습니다...</p>
           </div>
         </div>
 
@@ -199,10 +199,11 @@
               <select id="selectDnaPlayTier" class="dna-tier-select">
                 <option value="natural" selected>★ 2단계 · 원어민 실전 (추천)</option>
                 <option value="basic">● 1단계 · 쉬운 기본 표현</option>
+                <option value="power">⚡ 만능동사 6 · 쉽게 돌려 말하기</option>
                 <option value="advanced">◆ 3단계 · 고급 어휘 표현</option>
               </select>
             </label>
-            <button id="btnDnaViewMode" class="chip-btn active" type="button">👁️ 영+한 보기</button>
+            <button id="btnDnaViewMode" class="chip-btn active" type="button">👁️ 영+한</button>
           </div>
 
           <div class="dna-loop-btn-row">
@@ -220,6 +221,41 @@
             <span>💡 문장을 터치하면 개별 발음을 듣고 가림을 확인할 수 있어요</span>
           </div>
           <div id="dnaTopPlayList" class="sentence-list"></div>
+        </div>
+
+        <!-- 🦴 v17: 나만의 12문장 어순 뼈대 (팀 페리스 12문장 해체법) -->
+        <div id="bonesCard" class="dna-card bones-card">
+          <div class="dna-loop-head">
+            <div>
+              <span class="pill pill-level">🦴 팀 페리스 12문장 어순 해체법</span>
+              <h2 class="dna-card-title">🦴 나만의 12문장 어순 뼈대</h2>
+              <p class="dna-card-sub">상태·소유·수여·대명사·의문·부정·조동사·미래까지 영어 어순의 뼈대 12개를 내 말로 바꿔 체화하세요.</p>
+            </div>
+          </div>
+          <div class="bones-status-row">
+            <span id="bonesStatusPill" class="pill pill-primary">기본 12문장</span>
+            <button id="btnBonesReset" class="btn-text-mini hidden" type="button">↺ 기본 12문장으로</button>
+          </div>
+          <input type="text" id="inputBonesKeyword" class="text-input bones-keyword-input" maxlength="80" placeholder="(선택) 넣고 싶은 단어·상황 예) 시안, 거래처, 인쇄" autocomplete="off" />
+          <button id="btnBonesRegenerate" class="btn-primary-gradient btn-bones-regen" type="button">✨ 내 누적 말·단어로 나만의 12문장 맞춤 재합성</button>
+          <div id="bonesLoading" class="loading-box hidden">
+            <div class="spinner"></div>
+            <p>내 말버릇과 어휘를 12개 어순 뼈대에 1:1로 넣어 나만의 12문장을 만들고 있습니다...</p>
+          </div>
+          <div class="dna-loop-btn-row bones-btn-row">
+            <button id="btnBonesPlayOnce" class="btn-play-once" type="button">
+              <span class="btn-icon">▶</span>
+              <span class="btn-label">1번 듣기</span>
+            </button>
+            <button id="btnBonesPlayLoop" class="btn-play-loop" type="button">
+              <span class="btn-icon">🔁</span>
+              <span class="btn-label">나만의 12문장 1시간 연속재생</span>
+            </button>
+          </div>
+          <div class="passage-hint dna-passage-hint">
+            <span>💡 문장을 터치하면 즉시 듣기 · 하단 ⚡2초를 켜면 한국어만 보고 먼저 말하기</span>
+          </div>
+          <div id="bonesPlayList" class="sentence-list bones-list"></div>
         </div>
 
         <!-- 🏆 내가 가장 많이 쓰는 말 패턴 TOP 랭킹 -->
@@ -271,7 +307,7 @@
         </div>
 
         <div class="quick-tools-row">
-          <button id="btnViewMode" class="chip-btn active">👁️ 영+한 보기</button>
+          <button id="btnViewMode" class="chip-btn active">👁️ 영+한</button>
           <button id="btnToggleBookmark" class="chip-btn">☆ 즐겨찾기</button>
           <button id="btnOpenStepListSmall" class="chip-btn">📚 목록</button>
           <button id="btnOpenNewCustom" class="chip-btn">＋ 새 단계</button>
@@ -318,19 +354,19 @@
         <div class="grammar-header">
           <div>
             <h3>✍️ 오늘의 영작 훈련 &amp; 고급어휘 업그레이드</h3>
-            <p class="grammar-sub">이번 단계 표현을 써서 내 이야기를 1~3문장 영작해 보세요 (문법 교정 + 원어민 + 고급어휘 3단 첨삭)</p>
+            <p class="grammar-sub">이번 단계 표현을 써서 내 이야기를 1~3문장 영작해 보세요 (문법 교정 + 원어민 + ⚡만능동사 + 고급어휘 4단 첨삭)</p>
           </div>
         </div>
         <textarea id="writingInput" class="writing-textarea" rows="3" placeholder="예: Today is warm. I am happy because I study English every day. (한글이 섞여도 괜찮아요!)"></textarea>
         <div class="writing-actions">
           <button id="btnWritingHint" class="btn-secondary" type="button">💡 영작 미션 받기</button>
           <button id="btnReviewWriting" class="btn-gemini" type="button">
-            <span class="sparkle">✦</span> 3단 첨삭 &amp; 고급표현 받기
+            <span class="sparkle">✦</span> 4단 첨삭 &amp; 고급표현 받기
           </button>
         </div>
         <div id="writingLoading" class="loading-box hidden">
           <div class="spinner"></div>
-          <p>Gemini 선생님이 문법 교정·원어민 표현·고급 어휘 업그레이드를 작성 중입니다...</p>
+          <p>Gemini 선생님이 문법 교정·원어민 표현·⚡만능동사·고급 어휘 업그레이드를 작성 중입니다...</p>
         </div>
         <div id="writingFeedback" class="writing-feedback hidden"></div>
       </section>
@@ -427,6 +463,9 @@
         <span>⚡ 첫 문장 AI 음성을 초고속 준비 중... (도착 즉시 재생 시작)</span>
       </div>
       <div class="audio-buttons-row">
+        <button id="btnReflexToggle" class="btn-reflex-toggle" type="button" aria-pressed="false" title="⚡ 2초 어순 순발력 모드: 한국어만 보고 먼저 말한 뒤 원어민 정답 듣기">
+          <span class="reflex-top">⚡2초</span><span class="reflex-state">OFF</span>
+        </button>
         <button id="btnPlayOnce" class="btn-play-once">
           <span class="btn-icon">▶</span>
           <span class="btn-label">1번 듣기</span>
@@ -485,6 +524,17 @@
           </select>
         </div>
 
+        <div class="form-group">
+          <label for="selectReflexDelay"><strong>⚡ 2초 순발력 모드 대기 시간</strong></label>
+          <select id="selectReflexDelay" class="text-input">
+            <option value="1500">1.5초 (빠르게 · 상급)</option>
+            <option value="2200" selected>2.2초 (추천)</option>
+            <option value="3000">3초 (여유 있게)</option>
+            <option value="4000">4초 (천천히 · 입문)</option>
+          </select>
+          <p class="help-text">하단 [⚡2초] 버튼을 켜면 한국어만 보여주고 이 시간 뒤에 영어 정답을 공개·재생합니다.</p>
+        </div>
+
         <hr class="divider" />
 
         <div class="form-group">
@@ -539,14 +589,14 @@
           <span class="tut-num">1</span>
           <div>
             <strong>🎤 내 말 즉시 번역 &amp; 🧬 내 패턴 자동 적립</strong>
-            <p>평소 내가 자주 쓰는 한국어를 말하거나 입력하면 <strong>기본 · 원어민 · 고급 3단계 영어</strong>로 즉시 변환되고, 자주 쓰는 말버릇 패턴이 자동 랭킹화됩니다.</p>
+            <p>평소 내가 자주 쓰는 한국어를 말하거나 입력하면 <strong>기본 · 원어민 · ⚡만능동사 6 · 고급 4단계 영어</strong>로 즉시 변환되고, 자주 쓰는 말버릇 패턴이 자동 랭킹화됩니다.</p>
           </div>
         </div>
         <div class="tut-step">
           <span class="tut-num">2</span>
           <div>
             <strong>🔁 내 최다 빈도 문장 &amp; 1분 지문 1시간 연속재생</strong>
-            <p><strong>🧬 내 패턴</strong> 탭에서 내가 가장 많이 쓰는 문장들을 모아 1시간 연속재생으로 체화하거나, <strong>📓 영어일기 · 💬 일상회화</strong> 단계별 지문을 반복 청취하세요.</p>
+            <p><strong>🧬 내 패턴</strong> 탭에서 내가 가장 많이 쓰는 문장과 <strong>🦴 나만의 12문장 어순 뼈대</strong>를 1시간 연속재생으로 체화하고, 하단 <strong>⚡2초</strong>를 켜면 한국어만 보고 먼저 말하는 순발력 훈련, 자막 버튼으로 <strong>🧩 어순청크</strong> 끊어보기를 할 수 있어요.</p>
           </div>
         </div>
         <div class="tut-step">
@@ -590,8 +640,8 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=16"></script>
-  <script src="speech-dna.js?v=16"></script>
-  <script src="app.js?v=16"></script>
+  <script src="data.js?v=17"></script>
+  <script src="speech-dna.js?v=17"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>

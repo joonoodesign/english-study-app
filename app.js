@@ -10,14 +10,20 @@
   const DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts";
   const DEFAULT_PROXY_URL = "https://script.google.com/macros/s/AKfycbxkrrEXOawcHFU348vXRi50RRUDz-gCruIovf3Mz1TX2l1M0zybfpk1hZ3qVr1ll7A/exec";
   const VALID_MODES = ["speak", "patterns", "diary", "conversation"];
+  const VIEW_MODES = ["both", "chunk", "en", "blind"]; // v17: 🧩 어순청크 추가
+  const DNA_TIERS = ["natural", "basic", "power", "advanced"]; // v17: ⚡ 만능동사 버전
+  const REFLEX_DELAYS = [1500, 2200, 3000, 4000];
+  const DEFAULT_REFLEX_DELAY = 2200;
+  const REFLEX_AFTER_GAP_MS = 700;
 
   // 기본 상태 구조
   const defaultState = {
     mode: "speak", // "speak" | "patterns" | "diary" | "conversation"
     lastStudyMode: "diary", // "diary" | "conversation"
     currentIndex: { diary: 0, conversation: 0 },
-    viewMode: "both", // "both" | "en" | "blind"
-    dnaPlayTier: "natural", // "natural" | "basic" | "advanced"
+    viewMode: "both", // "both" | "chunk" | "en" | "blind"
+    dnaPlayTier: "natural", // "natural" | "basic" | "power" | "advanced"
+    reflexMode: false, // v17: ⚡ 2초 어순 순발력 모드
     theme: "light",
     hideHelp: false,
     settings: {
@@ -28,6 +34,7 @@
       rate: 0.95,
       voiceName: "gemini:Zephyr",
       pauseMs: 800,
+      reflexDelayMs: DEFAULT_REFLEX_DELAY,
       ghSyncToken: ""
     },
     lessons: JSON.parse(JSON.stringify(window.INITIAL_LESSONS))
@@ -38,6 +45,8 @@
   let activeVoiceController = null;
   let isMicRecording = false;
   let activeInlineTtsBtn = null;
+  // v17: 내 패턴 탭에서 하단 도크 ▶/🔁가 재생할 대상 (마지막으로 조작한 플레이어)
+  const uiState = { patternsSource: "dnaTop", bonesBusy: false };
 
   // 오디오 / 연속재생 상태
   const audioState = {
@@ -56,7 +65,9 @@
     htmlAudio: new Audio(),
     currentBlobUrl: null,
     voices: [],
-    playSessionId: 0
+    playSessionId: 0,
+    activeSource: "lesson", // v17: "lesson" | "dnaTop" | "bones"
+    reflex: { phase: "idle", idx: -1, deadline: 0, ticker: null, watchdog: null, stepToken: 0, waiting: false }
   };
   audioState.htmlAudio.playsInline = true;
   audioState.htmlAudio.preload = "auto";
@@ -109,6 +120,15 @@
     patternLessonLoading: $("patternLessonLoading"),
     topPatternsList: $("topPatternsList"),
     topSentencesList: $("topSentencesList"),
+    // v17: 🦴 나만의 12문장 어순 뼈대
+    bonesStatusPill: $("bonesStatusPill"),
+    inputBonesKeyword: $("inputBonesKeyword"),
+    btnBonesRegenerate: $("btnBonesRegenerate"),
+    bonesLoading: $("bonesLoading"),
+    btnBonesPlayOnce: $("btnBonesPlayOnce"),
+    btnBonesPlayLoop: $("btnBonesPlayLoop"),
+    btnBonesReset: $("btnBonesReset"),
+    bonesPlayList: $("bonesPlayList"),
     // 기존 영어일기·일상회화 커리큘럼 요소
     btnPrevStep: $("btnPrevStep"),
     btnNextStep: $("btnNextStep"),
@@ -150,6 +170,8 @@
     selectPause: $("selectPause"),
     btnPlayOnce: $("btnPlayOnce"),
     btnPlayLoop: $("btnPlayLoop"),
+    btnReflexToggle: $("btnReflexToggle"),
+    selectReflexDelay: $("selectReflexDelay"),
     // 모달
     modalSettings: $("modalSettings"),
     inputApiKey: $("inputApiKey"),
@@ -221,9 +243,13 @@
         parsed.lastStudyMode === "conversation" || parsed.mode === "conversation"
           ? "conversation"
           : "diary";
-      const resolvedTier = ["natural", "basic", "advanced"].includes(parsed.dnaPlayTier)
+      const resolvedTier = DNA_TIERS.includes(parsed.dnaPlayTier)
         ? parsed.dnaPlayTier
         : "natural";
+      const resolvedViewMode = VIEW_MODES.includes(parsed.viewMode) ? parsed.viewMode : "both";
+      if (!REFLEX_DELAYS.includes(Number(mergedSettings.reflexDelayMs))) {
+        mergedSettings.reflexDelayMs = DEFAULT_REFLEX_DELAY;
+      }
 
       return {
         ...defaultState,
@@ -231,6 +257,8 @@
         mode: resolvedMode,
         lastStudyMode: resolvedLastStudy,
         dnaPlayTier: resolvedTier,
+        viewMode: resolvedViewMode,
+        reflexMode: parsed.reflexMode === true,
         currentIndex: { ...defaultState.currentIndex, ...(parsed.currentIndex || {}) },
         settings: mergedSettings,
         lessons: {
@@ -374,18 +402,51 @@
     };
   }
 
-  function getPlaybackLesson() {
+  // v17: 🦴 나만의 12문장 → 재생용 lesson 객체 (내장 WAV 미사용 → canUseBundled=false)
+  function getBonesLesson() {
+    const bonesData =
+      window.SpeechDNA && typeof window.SpeechDNA.getMyBones === "function"
+        ? window.SpeechDNA.getMyBones()
+        : { sentences: [], isCustom: false };
+    const sentences = (bonesData.sentences || []).map((b) => ({
+      en: b.en,
+      ko: b.ko,
+      boneNo: b.boneNo,
+      boneLabel: b.boneLabel
+    }));
+    return {
+      id: `bones-${hashShort(sentences.map((s) => s.en).join("|"))}`,
+      step: "🦴",
+      level: bonesData.isCustom ? "나만의 12문장" : "기본 12문장",
+      title: "My 12 Core Bones",
+      subtitle: "나만의 12문장 어순 뼈대",
+      isCustom: !!bonesData.isCustom,
+      generatedAt: bonesData.generatedAt || 0,
+      sentences
+    };
+  }
+
+  function resolveDefaultSource() {
     if (state.mode === "patterns") {
-      return getCurrentDnaTopLesson();
+      return uiState.patternsSource === "bones" ? "bones" : "dnaTop";
     }
+    return "lesson";
+  }
+
+  function getPlaybackLesson(source = resolveDefaultSource()) {
+    if (source === "bones") return getBonesLesson();
+    if (source === "dnaTop") return getCurrentDnaTopLesson();
     return getCurrentLesson();
   }
 
-  function getActiveSentenceListEl() {
-    if (state.mode === "patterns" && els.dnaTopPlayList) {
-      return els.dnaTopPlayList;
-    }
+  function getListElForSource(source) {
+    if (source === "bones") return els.bonesPlayList;
+    if (source === "dnaTop") return els.dnaTopPlayList;
     return els.sentenceList;
+  }
+
+  function getActiveSentenceListEl() {
+    return getListElForSource(audioState.activeSource);
   }
 
   function countWords(sentences) {
@@ -423,9 +484,22 @@
   }
 
   function getViewModeLabel(vm) {
-    if (vm === "en") return "🔤 영어만 보기";
-    if (vm === "blind") return "🎧 귀뚫기(가림)";
-    return "👁️ 영+한 보기";
+    if (vm === "chunk") return "🧩 청크+한";
+    if (vm === "en") return "🔤 영어만";
+    if (vm === "blind") return "🎧 귀뚫기";
+    return "👁️ 영+한";
+  }
+
+  // v17: 🧩 영어 어순 청크 HTML (청크별 escapeHtml 후 고정 태그만 결합 → XSS 0)
+  function formatChunksHtml(en) {
+    const chunks =
+      window.SpeechDNA && typeof window.SpeechDNA.formatEnglishChunks === "function"
+        ? window.SpeechDNA.formatEnglishChunks(en)
+        : [];
+    if (chunks.length <= 1) return escapeHtml(en);
+    return chunks
+      .map((c) => `<span class="chunk">${escapeHtml(c)}</span>`)
+      .join(`<span class="chunk-sep" aria-hidden="true"> / </span>`);
   }
 
   function resetInlineTtsButton() {
@@ -547,27 +621,33 @@
     }
     els.btnCompleteOnly.textContent = lesson.completed ? "✓ 완료 해제" : "✓ 완료만 체크";
 
-    renderSentenceListInto(els.sentenceList, lesson);
+    renderSentenceListInto(els.sentenceList, lesson, "lesson");
     renderGrammar(lesson);
     renderWritingSection(lesson);
   }
 
-  function renderSentenceListInto(containerEl, lesson) {
+  function renderSentenceListInto(containerEl, lesson, sourceKey = "lesson") {
     if (!containerEl || !lesson) return;
-    const vm = state.viewMode || "both";
+    const vm = VIEW_MODES.includes(state.viewMode) ? state.viewMode : "both";
     containerEl.classList.toggle("blind-mode", vm === "blind");
+    VIEW_MODES.forEach((m) => containerEl.classList.toggle(`vm-${m}`, m === vm));
+    const isActiveSource = audioState.isPlaying && audioState.activeSource === sourceKey;
     containerEl.innerHTML = (lesson.sentences || [])
       .map((s, i) => {
         const speakerBadge = s.speaker
           ? `<span class="sentence-speaker ${s.speaker === "B" ? "speaker-b" : ""}">${escapeHtml(s.speaker)}</span>`
           : "";
-        const koHtml = (vm === "both" || vm === "blind") && s.ko
-          ? `<p class="sentence-ko">${escapeHtml(s.ko)}</p>`
+        const boneRow = s.boneNo
+          ? `<span class="bone-label">뼈대 #${Number(s.boneNo)} · ${escapeHtml(s.boneLabel || "")}</span>`
           : "";
-        const activeCls = audioState.isPlaying && audioState.currentSentenceIdx === i ? "active-speaking" : "";
+        const enHtml = vm === "chunk" ? formatChunksHtml(s.en) : escapeHtml(s.en);
+        // v17: ko는 항상 DOM에 두고 vm-* CSS로 숨김 → ⚡순발력 모드가 '영어만' 보기에서도 한국어 제시 가능
+        const koHtml = s.ko ? `<p class="sentence-ko">${escapeHtml(s.ko)}</p>` : "";
+        const activeCls = isActiveSource && audioState.currentSentenceIdx === i ? "active-speaking" : "";
         return `
           <div class="sentence-item ${activeCls}" data-idx="${i}">
-            <p class="sentence-en">${speakerBadge}${escapeHtml(s.en)}</p>
+            ${boneRow}
+            <p class="sentence-en">${speakerBadge}${enHtml}</p>
             ${koHtml}
           </div>
         `;
@@ -580,9 +660,12 @@
           el.classList.toggle("revealed");
         }
         const sIdx = Number(el.dataset.idx);
-        playSingleSentence(sIdx);
+        if (state.mode === "patterns") uiState.patternsSource = sourceKey;
+        playSingleSentence(sIdx, sourceKey);
       });
     });
+
+    applyReflexDom(containerEl, sourceKey);
   }
 
   // =========================================================
@@ -621,6 +704,20 @@
       ? `<span class="pill pill-done">🔥 반복 사용 +1 (문장 누적 ${entry.count}회)</span>`
       : "";
 
+    const powerBadge = entry.powerVerbs
+      ? `<span class="power-verbs-badge">${escapeHtml(entry.powerVerbs)}</span>`
+      : "";
+    const powerTierHtml = entry.powerVerbEn
+      ? `
+        <div class="tier-box tier-power">
+          <div class="tier-top-row">
+            <span class="tier-badge-label"><span class="tier-dot tier-dot-power"></span>⚡ 만능동사 6 · 쉽게 돌려 말하기 ${powerBadge}</span>
+            <button type="button" class="btn-tts-mini" data-tts-en="${escapeHtml(entry.powerVerbEn)}">🔊 듣기</button>
+          </div>
+          <p class="tier-en-text">${escapeHtml(entry.powerVerbEn)}</p>
+        </div>`
+      : "";
+
     els.speakResultCard.innerHTML = `
       <div class="result-ko-header">
         <div class="result-badges-row">
@@ -648,6 +745,7 @@
           </div>
           <p class="tier-en-text">${escapeHtml(entry.naturalEn)}</p>
         </div>
+        ${powerTierHtml}
 
         <div class="tier-box tier-advanced">
           <div class="tier-top-row">
@@ -668,6 +766,28 @@
         playArbitraryEnglish(btn.getAttribute("data-tts-en"), btn);
       });
     });
+    maybeUpgradePowerVerb(entry);
+  }
+
+  // v17: 레거시(v15/v16) 사용자 엔트리는 카드에 띄울 때 ⚡만능동사 버전을 백그라운드로 1회 보강
+  const powerUpgradeTried = new Set(); // 세션당 엔트리별 1회만 시도 (실패 시 반복 호출 0회)
+  function maybeUpgradePowerVerb(entry) {
+    const dna = window.SpeechDNA;
+    if (!entry || entry.powerVerbEn || !dna || typeof dna.needsPowerVerbUpgrade !== "function") return;
+    if (powerUpgradeTried.has(entry.id)) return;
+    if (!dna.needsPowerVerbUpgrade(entry.id) || !hasGeminiAccess()) return;
+    powerUpgradeTried.add(entry.id);
+    dna
+      .upgradeEntryPowerVerb(entry.id, callGeminiJson)
+      .then((updated) => {
+        if (!updated || !updated.powerVerbEn) return;
+        const showing = lastTranslatedResult && lastTranslatedResult.entry;
+        if (!showing || showing.id !== updated.id) return;
+        lastTranslatedResult = { ...lastTranslatedResult, entry: updated };
+        if (state.mode === "speak") renderSpeakResultCard();
+        prefetchTranslatedEntry(updated);
+      })
+      .catch(() => {});
   }
 
   function renderTodayUtterList() {
@@ -881,7 +1001,7 @@
       if (result.isDuplicate) {
         showToast(`🧬 이미 저장된 내 표현입니다! 사용 횟수 +1 누적 (${result.entry.count}회)`);
       } else {
-        showToast("✨ 3단계 영어 변환 & 내 패턴 DNA 적립 완료!");
+        showToast("✨ 4단계 영어 변환(⚡만능동사 포함) & 내 패턴 DNA 적립 완료!");
       }
       els.speakResultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (err) {
@@ -916,7 +1036,10 @@
 
     // 1) 최다 빈도 문장 1시간 연속재생 리스트 렌더링
     const topLesson = getCurrentDnaTopLesson();
-    renderSentenceListInto(els.dnaTopPlayList, topLesson);
+    renderSentenceListInto(els.dnaTopPlayList, topLesson, "dnaTop");
+
+    // 1-B) v17: 🦴 나만의 12문장 어순 뼈대
+    renderBonesSection();
 
     // 2) 내가 가장 많이 쓰는 말 패턴 TOP 랭킹
     const topPatterns = window.SpeechDNA.getTopPatterns(8);
@@ -979,7 +1102,9 @@
       els.topSentencesList.innerHTML = topSentences
         .map((item, i) => {
           const enByTier =
-            tier === "basic"
+            tier === "power"
+              ? (item.powerVerbEn || item.naturalEn)
+              : tier === "basic"
               ? item.basicEn
               : tier === "advanced"
               ? item.advancedEn
@@ -1006,6 +1131,74 @@
         });
       });
     }
+  }
+
+  // =========================================================
+  // 4-B2. v17 🦴 나만의 12문장 어순 뼈대 (팀 페리스 12문장 해체법)
+  // =========================================================
+  function renderBonesSection() {
+    if (!els.bonesPlayList) return;
+    const bonesLesson = getBonesLesson();
+    if (els.bonesStatusPill) {
+      if (bonesLesson.isCustom) {
+        const d = new Date(bonesLesson.generatedAt || Date.now());
+        els.bonesStatusPill.textContent = `✨ 나만의 12문장 · ${d.getMonth() + 1}/${d.getDate()}`;
+        els.bonesStatusPill.classList.add("pill-done");
+      } else {
+        els.bonesStatusPill.textContent = "기본 12문장";
+        els.bonesStatusPill.classList.remove("pill-done");
+      }
+    }
+    if (els.btnBonesReset) els.btnBonesReset.classList.toggle("hidden", !bonesLesson.isCustom);
+    renderSentenceListInto(els.bonesPlayList, bonesLesson, "bones");
+  }
+
+  function prefetchBonesClips(voice, opts = { allowFallback: false }) {
+    const lesson = getBonesLesson();
+    const items = lessonTtsItems(lesson, voice);
+    // 12문장 = chirp_batch_tts 1회 (CHIRP_BATCH_MAX 12, Code.gs MAX_BATCH 16)
+    if (items.length) ensureTtsClips(items, opts).catch(() => {});
+  }
+
+  async function handleRegenerateBones() {
+    if (!window.SpeechDNA || typeof window.SpeechDNA.regenerateMyBones !== "function") return;
+    if (uiState.bonesBusy) return;
+    const keyword = (els.inputBonesKeyword && els.inputBonesKeyword.value || "").trim();
+    uiState.bonesBusy = true;
+    if (els.btnBonesRegenerate) els.btnBonesRegenerate.disabled = true;
+    if (els.bonesLoading) els.bonesLoading.classList.remove("hidden");
+    try {
+      const res = await window.SpeechDNA.regenerateMyBones(keyword, callGeminiJson);
+      if (audioState.isPlaying && audioState.activeSource === "bones") stopAudio(true);
+      uiState.patternsSource = "bones";
+      if (state.mode === "patterns") renderPatternsView();
+      const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
+      if (voiceSetting.startsWith("gemini:")) {
+        prefetchBonesClips(voiceSetting.split(":")[1] || "Zephyr");
+      }
+      const replaced = (res && res.replacedNos) || [];
+      showToast(
+        replaced.length
+          ? `🦴 나만의 12문장 완성! (뼈대 #${replaced.join(", #")}는 기본 문장 유지)`
+          : "🦴 내 말로 만든 나만의 12문장 완성! 원어민 음성까지 미리 준비합니다.",
+        3600
+      );
+    } catch (err) {
+      showToast(`⚠️ ${err.message || "12문장 생성 실패"}`, 4200);
+    } finally {
+      uiState.bonesBusy = false;
+      if (els.btnBonesRegenerate) els.btnBonesRegenerate.disabled = false;
+      if (els.bonesLoading) els.bonesLoading.classList.add("hidden");
+    }
+  }
+
+  function handleResetBones() {
+    if (!window.SpeechDNA || typeof window.SpeechDNA.resetMyBones !== "function") return;
+    if (audioState.isPlaying && audioState.activeSource === "bones") stopAudio(true);
+    window.SpeechDNA.resetMyBones();
+    renderPatternsView();
+    schedulePrefetchCurrentLesson();
+    showToast("↺ 기본 12문장으로 되돌렸습니다.");
   }
 
   // =========================================================
@@ -1253,6 +1446,11 @@ ${sampleLines || `- "${patternObj.sampleKo}" => "${patternObj.sampleNaturalEn}"`
     const vocabTags = (fb.advancedVocab || [])
       .map((v) => `<span class="vocab-tag">💎 ${escapeHtml(v)}</span>`)
       .join("");
+    const pvList =
+      fb.powerVerb && window.SpeechDNA && typeof window.SpeechDNA.normalizePowerVerbs === "function"
+        ? window.SpeechDNA.normalizePowerVerbs(fb.powerVerbs || "", fb.powerVerb)
+        : "";
+    const powerBadge = pvList ? ` <span class="power-verbs-badge">${escapeHtml(pvList)}</span>` : "";
     els.writingFeedback.innerHTML = `
       <div class="fb-box fb-fix">
         <span class="fb-label">✅ 1단계 · 문법 교정</span>
@@ -1264,8 +1462,14 @@ ${sampleLines || `- "${patternObj.sampleKo}" => "${patternObj.sampleNaturalEn}"`
         <p class="fb-en">${escapeHtml(fb.natural || "")}</p>
         <p class="fb-note">${escapeHtml(fb.naturalNote || "")}</p>
       </div>
+      ${fb.powerVerb ? `
+      <div class="fb-box fb-power">
+        <span class="fb-label">⚡ 3단계 · 만능 동사 6개 쉽게 말하기${powerBadge}</span>
+        <p class="fb-en">${escapeHtml(fb.powerVerb)}</p>
+        <p class="fb-note">${escapeHtml(fb.powerVerbNote || "")}</p>
+      </div>` : ""}
       <div class="fb-box fb-adv">
-        <span class="fb-label">💎 3단계 · 고급 어휘 업그레이드 (C1 감각)</span>
+        <span class="fb-label">💎 ${fb.powerVerb ? "4" : "3"}단계 · 고급 어휘 업그레이드 (C1 감각)</span>
         <p class="fb-en">${escapeHtml(fb.advanced || "")}</p>
         <p class="fb-note">${escapeHtml(fb.advancedNote || "")}</p>
         ${vocabTags ? `<div class="grammar-vocab-tags">${vocabTags}</div>` : ""}
@@ -1290,12 +1494,15 @@ ${sampleLines || `- "${patternObj.sampleKo}" => "${patternObj.sampleNaturalEn}"`
 [학습자 영작]:
 ${userText}
 
-학습자가 자신감을 얻으면서도 문법 교정 → 자연스러운 원어민 표현 → 세련된 고급 어휘(B2~C1) 구사까지 한 번에 체득할 수 있도록 아래 JSON 형식으로만 응답하세요:
+학습자가 자신감을 얻으면서도 문법 교정 → 자연스러운 원어민 표현 → ⚡만능 동사 6개로 쉽게 말하기 → 세련된 고급 어휘(B2~C1) 구사까지 한 번에 체득할 수 있도록 아래 JSON 형식으로만 응답하세요:
 {
   "corrected": "학습자 문장의 틀린 문법/관사/시제만 정확히 고친 영어 문장",
   "fixNote": "어디를 왜 고쳤는지 중학생도 이해하게 친절한 한국어 설명 (1~2문장)",
   "natural": "같은 뜻으로 실제 미국인이 일상에서 가장 자연스럽게 말하는 영어 문장",
   "naturalNote": "원어민 표현 포인트 한국어 설명 (1문장)",
+  "powerVerb": "같은 뜻을 원어민 만능 동사 6개(get/take/make/put/give/keep) 중 1~2개를 핵심 동사로 써서 어려운 단어 없이 쉽게 돌려 말한 영어 문장 (natural과 똑같은 문장 금지)",
+  "powerVerbs": "실제 사용한 만능 동사 대문자 원형 (예: TAKE + GIVE)",
+  "powerVerbNote": "어떤 만능 동사로 어떤 어려운 단어를 대체했는지 한국어 1문장 설명",
   "advanced": "같은 내용을 한 단계 격상시킨 세련된 고급 어휘·구문 영어 문장 (고급 에세이/스피킹 수준)",
   "advancedNote": "고급 어휘가 주는 뉘앙스 차이를 한국어로 1~2문장 설명",
   "advancedVocab": ["고급표현1 (뜻)", "고급표현2 (뜻)", "고급표현3 (뜻)"]
@@ -1310,7 +1517,7 @@ ${userText}
       lesson.writingFeedback = fb;
       saveState();
       renderWritingSection(lesson);
-      showToast("💎 3단 첨삭 & 고급 어휘 업그레이드가 완료되었습니다!");
+      showToast("💎 4단 첨삭(⚡만능동사 포함) & 고급 어휘 업그레이드가 완료되었습니다!");
     } catch (err) {
       showToast(`⚠️ ${err.message}`, 4000);
     } finally {
@@ -1344,41 +1551,38 @@ ${userText}
 
     const playingOnce = audioState.isPlaying && !audioState.isLooping && !activeInlineTtsBtn;
     const playingLoop = audioState.isPlaying && audioState.isLooping;
+    const src = audioState.activeSource;
+    const ICON_STOP = `<span class="btn-icon">■</span>`;
+    const setBtn = (btn, playing, idleIcon, idleLabel, playingLabel) => {
+      if (!btn) return;
+      btn.classList.toggle("playing", playing);
+      btn.innerHTML = playing
+        ? `${ICON_STOP}<span class="btn-label">${playingLabel}</span>`
+        : `<span class="btn-icon">${idleIcon}</span><span class="btn-label">${idleLabel}</span>`;
+    };
 
-    if (playingOnce) {
-      els.btnPlayOnce.classList.add("playing");
-      els.btnPlayOnce.innerHTML = `<span class="btn-icon">■</span><span class="btn-label">재생 중지</span>`;
-      if (els.btnDnaPlayOnce) {
-        els.btnDnaPlayOnce.classList.add("playing");
-        els.btnDnaPlayOnce.innerHTML = `<span class="btn-icon">■</span><span class="btn-label">재생 중지</span>`;
-      }
-    } else {
-      els.btnPlayOnce.classList.remove("playing");
-      els.btnPlayOnce.innerHTML = `<span class="btn-icon">▶</span><span class="btn-label">1번 듣기</span>`;
-      if (els.btnDnaPlayOnce) {
-        els.btnDnaPlayOnce.classList.remove("playing");
-        els.btnDnaPlayOnce.innerHTML = `<span class="btn-icon">▶</span><span class="btn-label">1번 듣기</span>`;
-      }
-    }
+    // 하단 도크(소스 무관) · 내 패턴 최다문장(dnaTop) · 나만의 12문장(bones) 버튼쌍 분리
+    setBtn(els.btnPlayOnce, playingOnce, "▶", "1번 듣기", "재생 중지");
+    setBtn(els.btnPlayLoop, playingLoop, "🔁", "연속재생 (1시간)", "연속재생 끄기");
+    setBtn(els.btnDnaPlayOnce, playingOnce && src === "dnaTop", "▶", "1번 듣기", "재생 중지");
+    setBtn(els.btnDnaPlayLoop, playingLoop && src === "dnaTop", "🔁", "내 최다 문장 연속재생", "연속재생 끄기");
+    setBtn(els.btnBonesPlayOnce, playingOnce && src === "bones", "▶", "1번 듣기", "재생 중지");
+    setBtn(els.btnBonesPlayLoop, playingLoop && src === "bones", "🔁", "나만의 12문장 1시간 연속재생", "연속재생 끄기");
 
     if (playingLoop) {
-      els.btnPlayLoop.classList.add("playing");
-      els.btnPlayLoop.innerHTML = `<span class="btn-icon">■</span><span class="btn-label">연속재생 끄기</span>`;
       els.loopBanner.classList.remove("hidden");
       if (els.audioDock) els.audioDock.classList.remove("hidden");
       if (els.bottomSpacer) els.bottomSpacer.classList.remove("compact");
-      if (els.btnDnaPlayLoop) {
-        els.btnDnaPlayLoop.classList.add("playing");
-        els.btnDnaPlayLoop.innerHTML = `<span class="btn-icon">■</span><span class="btn-label">연속재생 끄기</span>`;
-      }
     } else {
-      els.btnPlayLoop.classList.remove("playing");
-      els.btnPlayLoop.innerHTML = `<span class="btn-icon">🔁</span><span class="btn-label">연속재생 (1시간)</span>`;
       els.loopBanner.classList.add("hidden");
-      if (els.btnDnaPlayLoop) {
-        els.btnDnaPlayLoop.classList.remove("playing");
-        els.btnDnaPlayLoop.innerHTML = `<span class="btn-icon">🔁</span><span class="btn-label">내 최다 문장 연속재생</span>`;
-      }
+    }
+
+    // v17: ⚡ 2초 순발력 토글
+    if (els.btnReflexToggle) {
+      const on = !!state.reflexMode;
+      els.btnReflexToggle.classList.toggle("on", on);
+      els.btnReflexToggle.setAttribute("aria-pressed", String(on));
+      els.btnReflexToggle.innerHTML = `<span class="reflex-top">⚡2초</span><span class="reflex-state">${on ? "ON" : "OFF"}</span>`;
     }
   }
 
@@ -1668,19 +1872,35 @@ ${userText}
     if (items.length > 1) ensureTtsClips(items.slice(1)).catch(() => {});
   }
 
+  // v17: 번역 직후 [원어민, ⚡만능동사, 기본, 고급] 4문장을 ensureTtsClips 1회 = chirp_batch_tts 1요청으로 일괄 프리페치
   function prefetchTranslatedEntry(entry) {
     const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
     if (!entry || !voiceSetting.startsWith("gemini:")) return;
     const voice = voiceSetting.split(":")[1] || "Zephyr";
-    prefetchTexts([entry.naturalEn], voice);
-    // 1·3단계는 Chirp 가능할 때만 (느린 Gemini 폴백 시 추가 비용 방지)
-    prefetchTexts([entry.basicEn, entry.advancedEn], voice, { allowFallback: false });
+    const texts = [];
+    [entry.naturalEn, entry.powerVerbEn, entry.basicEn, entry.advancedEn].forEach((t) => {
+      const n = normalizeTtsText(t);
+      if (n && !texts.includes(n)) texts.push(n);
+    });
+    if (!texts.length) return;
+    const coreTexts = [normalizeTtsText(entry.naturalEn), normalizeTtsText(entry.powerVerbEn)].filter(Boolean);
+    ensureTtsClips(texts.map((text) => ({ text, voice })), { allowFallback: false })
+      .then((promises) => {
+        promises.forEach((p, i) => {
+          if (!coreTexts.includes(texts[i])) return;
+          // Chirp 장애 시에만: 핵심 2문장(원어민·만능동사)은 Gemini TTS 폴백으로 개별 프리페치
+          p.catch((err) => {
+            if (err && err.noFallback) prefetchTexts([texts[i]], voice);
+          });
+        });
+      })
+      .catch(() => {});
   }
 
   function prefetchSpeakTabClips(voice) {
     if (!window.SpeechDNA) return;
     const entry = lastTranslatedResult && lastTranslatedResult.entry;
-    if (entry) prefetchTexts([entry.naturalEn, entry.basicEn, entry.advancedEn], voice);
+    if (entry) prefetchTranslatedEntry(entry);
     if (!isChirpAvailable()) return;
     const todayItems = window.SpeechDNA.getTodayEntries();
     const list = todayItems.length ? todayItems : window.SpeechDNA.getAllEntries().slice(0, 8);
@@ -1691,7 +1911,13 @@ ${userText}
     if (!window.SpeechDNA || !isChirpAvailable()) return;
     const tier = state.dnaPlayTier || "natural";
     const texts = window.SpeechDNA.getTopSentences(10).map((it) =>
-      tier === "basic" ? it.basicEn : tier === "advanced" ? it.advancedEn : it.naturalEn
+      tier === "basic"
+        ? it.basicEn
+        : tier === "advanced"
+        ? it.advancedEn
+        : tier === "power"
+        ? it.powerVerbEn || it.naturalEn
+        : it.naturalEn
     );
     window.SpeechDNA.getTopPatterns(8).forEach((p) => texts.push(p.sampleNaturalEn));
     prefetchTexts(texts, voice, { allowFallback: false });
@@ -1718,13 +1944,18 @@ ${userText}
           prefetchSpeakTabClips(voiceName);
           return;
         }
-        const lesson = getPlaybackLesson();
+        if (state.mode === "patterns") {
+          prefetchLessonClips(getCurrentDnaTopLesson(), voiceName);
+          if (isChirpAvailable()) prefetchBonesClips(voiceName);
+          prefetchPatternExtras(voiceName);
+          return;
+        }
+        const lesson = getCurrentLesson();
         if (canUseBundled(lesson, voiceName)) {
           loadBundledWav(lesson.id).catch(() => {});
         } else {
           prefetchLessonClips(lesson, voiceName);
         }
-        if (state.mode === "patterns") prefetchPatternExtras(voiceName);
       });
     }, 300);
   }
@@ -1814,6 +2045,206 @@ ${userText}
       showToast("⚠️ 오디오 재생이 차단되었습니다. 버튼을 한 번 더 눌러주세요.");
       stopAudio(true);
     });
+  }
+
+  // =========================================================
+  // 5-D. v17 ⚡ 2초 어순 순발력 모드 (Reflex Drill)
+  //  - 한국어만 제시 → delay 동안 무음 WAV 실재생(오디오 세션 유지) → onended에서 영어 공개 + 정답 재생
+  //  - 단일 audioState.htmlAudio 재사용(iOS 제스처 언락 유지), stepToken+sessionId 1회 소비 가드
+  // =========================================================
+  const silentWavUrlCache = new Map(); // ms -> blob URL (재사용, revoke 금지)
+
+  function getSilentWavUrl(ms) {
+    const key = Math.max(200, Math.round(ms));
+    if (!silentWavUrlCache.has(key)) {
+      const sampleRate = 8000;
+      const samples = Math.round((sampleRate * key) / 1000);
+      const blob = pcm16ToWavBlob(new Uint8Array(samples * 2), sampleRate, 1);
+      silentWavUrlCache.set(key, URL.createObjectURL(blob));
+    }
+    return silentWavUrlCache.get(key);
+  }
+
+  function getReflexDelayMs() {
+    const v = Number(state.settings.reflexDelayMs);
+    return REFLEX_DELAYS.includes(v) ? v : DEFAULT_REFLEX_DELAY;
+  }
+
+  function reflexStale(sessionId, token) {
+    return (
+      audioState.playSessionId !== sessionId ||
+      !audioState.isPlaying ||
+      audioState.reflex.stepToken !== token
+    );
+  }
+
+  function clearReflexTimers() {
+    const r = audioState.reflex;
+    clearInterval(r.ticker);
+    clearTimeout(r.watchdog);
+    r.ticker = null;
+    r.watchdog = null;
+  }
+
+  function resetReflexState() {
+    const r = audioState.reflex;
+    clearReflexTimers();
+    r.phase = "idle";
+    r.idx = -1;
+    r.deadline = 0;
+    r.waiting = false;
+    r.stepToken += 1;
+    applyReflexDomAll();
+  }
+
+  function reflexBadgeText() {
+    const r = audioState.reflex;
+    if (r.phase === "prompt") {
+      const remain = Math.max(0, r.deadline - Date.now()) / 1000;
+      return `🗣️ 먼저 말해보세요! ${remain.toFixed(1)}s`;
+    }
+    if (r.phase === "reveal") return r.waiting ? "⏳ 정답 음성 준비 중..." : "✅ 원어민 정답 듣기";
+    return "";
+  }
+
+  function updateReflexBadge() {
+    const list = getActiveSentenceListEl();
+    if (!list) return;
+    const badge = list.querySelector(".reflex-badge");
+    if (!badge) return;
+    badge.textContent = reflexBadgeText();
+    badge.classList.toggle("reveal", audioState.reflex.phase === "reveal");
+  }
+
+  // 현재 reflex 상태를 해당 리스트 DOM에 반영 (재렌더 후에도 상태 유실 0건)
+  function applyReflexDom(container, sourceKey) {
+    if (!container) return;
+    container.querySelectorAll(".reflex-badge").forEach((b) => b.remove());
+    container.querySelectorAll(".reflex-prompt, .reflex-reveal").forEach((el) => {
+      el.classList.remove("reflex-prompt", "reflex-reveal");
+    });
+    const r = audioState.reflex;
+    if (r.phase === "idle" || r.idx < 0 || !audioState.isPlaying || audioState.activeSource !== sourceKey) return;
+    const item = container.querySelector(`.sentence-item[data-idx="${r.idx}"]`);
+    if (!item) return;
+    item.classList.add(r.phase === "prompt" ? "reflex-prompt" : "reflex-reveal");
+    const badge = document.createElement("span");
+    badge.className = "reflex-badge";
+    badge.setAttribute("aria-live", "polite");
+    item.insertBefore(badge, item.firstChild);
+    badge.textContent = reflexBadgeText();
+    badge.classList.toggle("reveal", r.phase === "reveal");
+  }
+
+  function applyReflexDomAll() {
+    applyReflexDom(els.sentenceList, "lesson");
+    applyReflexDom(els.dnaTopPlayList, "dnaTop");
+    applyReflexDom(els.bonesPlayList, "bones");
+  }
+
+  function enterReflexPrompt(idx, delay, sessionId, token) {
+    const r = audioState.reflex;
+    r.phase = "prompt";
+    r.idx = idx;
+    r.waiting = false;
+    r.deadline = Date.now() + delay;
+    applyReflexDomAll();
+    // 표시용 카운트다운 (절대시간 기반 → 백그라운드 스로틀링에도 정확, 진행 트리거 아님)
+    clearInterval(r.ticker);
+    r.ticker = setInterval(() => {
+      if (reflexStale(sessionId, token)) {
+        clearInterval(r.ticker);
+        return;
+      }
+      updateReflexBadge();
+    }, 100);
+  }
+
+  function enterReflexReveal(waiting) {
+    const r = audioState.reflex;
+    clearInterval(r.ticker);
+    r.ticker = null;
+    r.phase = "reveal";
+    r.waiting = !!waiting;
+    applyReflexDomAll();
+  }
+
+  // delay 길이 무음 WAV를 같은 엘리먼트로 재생 → onended가 진행 트리거 (iOS 잠금화면·블루투스 세션 유지)
+  function playSilentGap(ms, sessionId, token, onDone) {
+    const audio = audioState.htmlAudio;
+    audio.ontimeupdate = null;
+    audio.onended = () => {
+      if (!reflexStale(sessionId, token)) onDone();
+    };
+    audio.src = getSilentWavUrl(ms); // currentBlobUrl에 넣지 않음 → playBlobInAudio의 revoke 대상 제외
+    audio.playbackRate = 1; // 속도 설정이 갭 길이를 바꾸지 않도록
+    audio.play().catch(() => {
+      // 무음 재생 거부(드묾) → 타이머 폴백 (워치독도 별도 대기)
+      setTimeout(() => {
+        if (!reflexStale(sessionId, token)) onDone();
+      }, ms);
+    });
+  }
+
+  async function getClipForSentence(lesson, idx, voiceName) {
+    const sentence = (lesson.sentences || [])[idx];
+    if (!sentence) throw new Error("문장 없음");
+    if (canUseBundled(lesson, voiceName)) {
+      // Step 1~3 내장 WAV: 문장 구간 PCM 슬라이스 (API 호출 0회)
+      const sliced = await getBundledSentenceBlob(lesson, idx).catch(() => null);
+      if (sliced) return sliced;
+    }
+    return getTtsClip(sentence.en, getSentenceVoice(sentence, voiceName));
+  }
+
+  function runReflexStep(lesson, idx, voiceName, sessionId) {
+    const r = audioState.reflex;
+    clearReflexTimers();
+    const token = ++r.stepToken;
+    const delay = getReflexDelayMs();
+
+    // ① 정답 클립 병렬 선행 (내장 슬라이스 > IDB 캐시 > Chirp)
+    let clipReady = false;
+    const clipP = getClipForSentence(lesson, idx, voiceName);
+    clipP.then(() => { clipReady = true; }, () => {});
+
+    enterReflexPrompt(idx, delay, sessionId, token);
+
+    let fired = false;
+    const proceed = async () => {
+      if (fired) return;
+      fired = true;
+      clearReflexTimers();
+      if (reflexStale(sessionId, token)) return;
+      enterReflexReveal(!clipReady);
+      if (!clipReady) els.ttsLoadingBar.classList.remove("hidden");
+
+      let blob;
+      try {
+        blob = await clipP;
+      } catch (err) {
+        if (reflexStale(sessionId, token)) return;
+        stopAudio(true);
+        showToast(`⚠️ 원어민 음성 생성 실패: ${err.message}`, 4500);
+        return;
+      }
+      if (reflexStale(sessionId, token)) return;
+      els.ttsLoadingBar.classList.add("hidden");
+      if (r.waiting) {
+        r.waiting = false;
+        updateReflexBadge();
+      }
+      playBlobInAudio(blob, sessionId, () => {
+        if (reflexStale(sessionId, token)) return;
+        audioState.nextSentenceTimeout = setTimeout(() => {
+          playClipSequence(lesson, idx + 1, voiceName, sessionId);
+        }, REFLEX_AFTER_GAP_MS);
+      });
+    };
+
+    // ② 진행 트리거: 무음 클립 onended(1순위) + 워치독(2순위), fired 가드로 이중 진행 0건
+    playSilentGap(delay, sessionId, token, proceed);
+    r.watchdog = setTimeout(proceed, delay + 1200);
   }
 
   // 앱 진입·복귀 시 Apps Script 컨테이너 워밍 (콜드스타트 1~3초 제거)
@@ -1934,7 +2365,9 @@ ${userText}
     if (!("mediaSession" in navigator)) return;
     try {
       const artistLabel =
-        state.mode === "patterns"
+        audioState.activeSource === "bones"
+          ? "1분 영어 · 나만의 12문장 어순 뼈대"
+          : audioState.activeSource === "dnaTop"
           ? "1분 영어 · 내 최다 빈도 문장"
           : getStudyMode() === "diary"
           ? "1분 영어 · 영어일기"
@@ -2029,6 +2462,7 @@ ${userText}
     clearInterval(audioState.chromeResumeInterval);
     releaseWakeLock();
     resetInlineTtsButton();
+    resetReflexState();
     els.ttsLoadingBar.classList.add("hidden");
 
     try {
@@ -2073,8 +2507,13 @@ ${userText}
     }, 1000);
   }
 
-  async function startPlayback(loopMode) {
-    if (audioState.isPlaying && !activeInlineTtsBtn && audioState.isLooping === loopMode) {
+  async function startPlayback(loopMode, source = resolveDefaultSource()) {
+    if (
+      audioState.isPlaying &&
+      !activeInlineTtsBtn &&
+      audioState.isLooping === loopMode &&
+      audioState.activeSource === source
+    ) {
       stopAudio(false);
       return;
     }
@@ -2083,7 +2522,9 @@ ${userText}
     stopAudio(true);
 
     const sessionId = ++audioState.playSessionId;
-    const lesson = getPlaybackLesson();
+    audioState.activeSource = source;
+    if (state.mode === "patterns" && source !== "lesson") uiState.patternsSource = source;
+    const lesson = getPlaybackLesson(source);
     const voiceSetting = state.settings.voiceName || "gemini:Zephyr";
     const isGeminiSelected = voiceSetting.startsWith("gemini:");
     const hasAccess = hasGeminiAccess();
@@ -2109,21 +2550,33 @@ ${userText}
 
       if (loopMode) {
         showToast(
-          state.mode === "patterns"
+          state.reflexMode
+            ? "⚡ 2초 순발력 모드 1시간 연속재생! 한국어를 보고 먼저 영어로 말해보세요."
+            : source === "bones"
+            ? "🔁 나만의 12문장 1시간 연속재생 시작!"
+            : source === "dnaTop"
             ? "🔁 내 최다 빈도 문장 1시간 연속재생 시작!"
             : "🎙️ 제미나이 사람 보이스 1시간 연속재생 시작!"
         );
+      } else if (state.reflexMode) {
+        showToast("⚡ 2초 순발력: 한국어를 보고 먼저 영어로 말한 뒤 원어민 정답을 들어보세요!");
       }
 
       if (!(lesson.sentences || []).length) {
         stopAudio(true);
         return;
       }
-      if (canUseBundled(lesson, geminiVoice)) {
+      const bundled = canUseBundled(lesson, geminiVoice);
+      if (bundled && !state.reflexMode) {
         playBundledFull(lesson, geminiVoice, sessionId);
         return;
       }
-      prefetchLessonClips(lesson, geminiVoice);
+      // ⚡순발력 ON + Step 1~3: 문장별 내장 PCM 슬라이스 경로(API 0회) → Chirp 프리페치 생략
+      if (bundled) {
+        loadBundledWav(lesson.id).catch(() => {});
+      } else {
+        prefetchLessonClips(lesson, geminiVoice);
+      }
       playClipSequence(lesson, 0, geminiVoice, sessionId);
       return;
     }
@@ -2222,11 +2675,17 @@ ${userText}
 
     const sentence = sents[idx];
     highlightActiveSentence(idx);
+
+    if (state.reflexMode) {
+      if (idx === 0) setupMediaSession(lesson);
+      runReflexStep(lesson, idx, voiceName, sessionId);
+      return;
+    }
     els.ttsLoadingBar.classList.remove("hidden");
 
     let blob;
     try {
-      blob = await getTtsClip(sentence.en, getSentenceVoice(sentence, voiceName));
+      blob = await getClipForSentence(lesson, idx, voiceName);
     } catch (err) {
       if (audioState.playSessionId !== sessionId) return;
       stopAudio(true);
@@ -2268,11 +2727,12 @@ ${userText}
     playDeviceSentenceSequence(lesson, 0, sessionId);
   }
 
-  async function playSingleSentence(idx) {
+  async function playSingleSentence(idx, source = resolveDefaultSource()) {
     unlockMobileAudio();
     stopAudio(true);
 
-    const lesson = getPlaybackLesson();
+    audioState.activeSource = source;
+    const lesson = getPlaybackLesson(source);
     const sentence = lesson.sentences[idx];
     if (!sentence) return;
 
@@ -2358,12 +2818,35 @@ ${userText}
     }
 
     highlightActiveSentence(idx);
+    if (state.reflexMode) {
+      runDeviceReflexStep(lesson, idx, sessionId);
+      return;
+    }
     speakDeviceText(lesson.sentences[idx].en, sessionId, () => {
       if (audioState.playSessionId !== sessionId || !audioState.isPlaying) return;
       audioState.nextSentenceTimeout = setTimeout(() => {
         playDeviceSentenceSequence(lesson, idx + 1, sessionId);
       }, 300);
     });
+  }
+
+  // v17: 기기 음성(speechSynthesis) ⚡순발력 — 오디오 엘리먼트 미사용 → 타이머 갭 (포그라운드 기준)
+  function runDeviceReflexStep(lesson, idx, sessionId) {
+    const r = audioState.reflex;
+    clearReflexTimers();
+    const token = ++r.stepToken;
+    const delay = getReflexDelayMs();
+    enterReflexPrompt(idx, delay, sessionId, token);
+    r.watchdog = setTimeout(() => {
+      if (reflexStale(sessionId, token)) return;
+      enterReflexReveal(false);
+      speakDeviceText(lesson.sentences[idx].en, sessionId, () => {
+        if (reflexStale(sessionId, token)) return;
+        audioState.nextSentenceTimeout = setTimeout(() => {
+          playDeviceSentenceSequence(lesson, idx + 1, sessionId);
+        }, REFLEX_AFTER_GAP_MS);
+      });
+    }, delay);
   }
 
   function speakDeviceText(text, sessionId, onDone) {
@@ -2679,6 +3162,9 @@ grammar.items는 3~5개로 작성하세요.
       els.selectTtsModel.value = state.settings.ttsModel || DEFAULT_TTS_MODEL;
       els.selectDifficulty.value = state.settings.difficulty || "auto";
       els.inputGhSync.value = state.settings.ghSyncToken || "";
+      if (els.selectReflexDelay) {
+        els.selectReflexDelay.value = String(getReflexDelayMs());
+      }
     } else if (id === "modalStepList") {
       renderStepListModal("all");
     }
@@ -2798,18 +3284,41 @@ grammar.items는 3~5개로 작성하세요.
   // 9. 이벤트 바인딩 & 초기화
   // =========================================================
   function cycleViewMode() {
-    const order = ["both", "en", "blind"];
+    const order = VIEW_MODES;
     const nextIdx = (order.indexOf(state.viewMode || "both") + 1) % order.length;
     state.viewMode = order[nextIdx];
     saveState();
     renderAll();
     if (state.viewMode === "blind") {
       showToast("🎧 귀뚫기 모드 ON! 글자를 가리고 귀로만 들어보세요. (문장 터치 시 확인)", 3200);
+    } else if (state.viewMode === "chunk") {
+      showToast("🧩 어순청크+한글: 원어민 사고 덩어리(/)대로 끊어 읽기", 3000);
     } else if (state.viewMode === "en") {
       showToast("🔤 영어만 보기 모드 (직독직해 훈련)");
     } else {
       showToast("👁️ 영어 + 한글 해석 보기");
     }
+  }
+
+  // v17: ⚡ 2초 순발력 ON/OFF (재생 중이면 같은 소스·모드로 즉시 재시작)
+  function toggleReflexMode() {
+    const wasPlaying = audioState.isPlaying && !activeInlineTtsBtn;
+    const wasLoop = audioState.isLooping;
+    const wasSource = audioState.activeSource;
+    state.reflexMode = !state.reflexMode;
+    saveState();
+    if (wasPlaying) {
+      stopAudio(true);
+      startPlayback(wasLoop, wasSource);
+    } else {
+      updateAudioButtonsUI();
+    }
+    showToast(
+      state.reflexMode
+        ? `⚡ 2초 순발력 ON! 한국어만 보고 ${(getReflexDelayMs() / 1000).toFixed(1)}초 안에 영어로 먼저 말해보세요`
+        : "⚡ 2초 순발력 OFF (일반 듣기)",
+      3200
+    );
   }
 
   function bindEvents() {
@@ -2899,20 +3408,46 @@ grammar.items는 3~5개로 작성하세요.
         saveState();
         const wasPlaying = audioState.isPlaying && !activeInlineTtsBtn;
         const wasLoop = audioState.isLooping;
+        const wasSource = audioState.activeSource;
         if (wasPlaying) stopAudio(true);
         renderPatternsView();
         schedulePrefetchCurrentLesson();
-        if (wasPlaying) startPlayback(wasLoop);
+        if (wasPlaying) startPlayback(wasLoop, wasSource);
       });
     }
     if (els.btnDnaViewMode) {
       els.btnDnaViewMode.addEventListener("click", cycleViewMode);
     }
     if (els.btnDnaPlayOnce) {
-      els.btnDnaPlayOnce.addEventListener("click", () => startPlayback(false));
+      els.btnDnaPlayOnce.addEventListener("click", () => startPlayback(false, "dnaTop"));
     }
     if (els.btnDnaPlayLoop) {
-      els.btnDnaPlayLoop.addEventListener("click", () => startPlayback(true));
+      els.btnDnaPlayLoop.addEventListener("click", () => startPlayback(true, "dnaTop"));
+    }
+    // v17: 🦴 나만의 12문장
+    if (els.btnBonesPlayOnce) {
+      els.btnBonesPlayOnce.addEventListener("click", () => startPlayback(false, "bones"));
+    }
+    if (els.btnBonesPlayLoop) {
+      els.btnBonesPlayLoop.addEventListener("click", () => startPlayback(true, "bones"));
+    }
+    if (els.btnBonesRegenerate) {
+      els.btnBonesRegenerate.addEventListener("click", handleRegenerateBones);
+    }
+    if (els.btnBonesReset) {
+      els.btnBonesReset.addEventListener("click", handleResetBones);
+    }
+    if (els.inputBonesKeyword) {
+      els.inputBonesKeyword.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          handleRegenerateBones();
+        }
+      });
+    }
+    // v17: ⚡ 2초 순발력 토글
+    if (els.btnReflexToggle) {
+      els.btnReflexToggle.addEventListener("click", toggleReflexMode);
     }
 
     // 기존 영어일기·일상회화 이벤트
@@ -3014,8 +3549,9 @@ grammar.items는 3~5개로 작성하세요.
       showToast(`🎙️ 음성 변경: ${label}`);
       if (audioState.isPlaying && !activeInlineTtsBtn) {
         const wasLoop = audioState.isLooping;
+        const wasSource = audioState.activeSource;
         stopAudio(true);
-        startPlayback(wasLoop);
+        startPlayback(wasLoop, wasSource);
       }
     });
 
@@ -3036,6 +3572,10 @@ grammar.items는 3~5개로 작성하세요.
       state.settings.ttsModel = els.selectTtsModel.value;
       state.settings.difficulty = els.selectDifficulty.value;
       state.settings.ghSyncToken = els.inputGhSync.value.trim();
+      if (els.selectReflexDelay) {
+        const d = Number(els.selectReflexDelay.value);
+        state.settings.reflexDelayMs = REFLEX_DELAYS.includes(d) ? d : DEFAULT_REFLEX_DELAY;
+      }
       saveState();
       closeModal("modalSettings");
       showToast("✅ 설정이 저장되었습니다.");

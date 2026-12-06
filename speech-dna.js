@@ -16,6 +16,315 @@
     "쇼핑·이동"
   ];
 
+  // =========================================================
+  // v17: ⚡ 원어민 만능 동사 6개 (GET · TAKE · MAKE · PUT · GIVE · KEEP)
+  // =========================================================
+  const POWER_VERB_FORMS = [
+    ["GET", /\b(get|gets|got|gotten|getting)\b/i],
+    ["TAKE", /\b(take|takes|took|taken|taking)\b/i],
+    ["MAKE", /\b(make|makes|made|making)\b/i],
+    ["PUT", /\b(put|puts|putting)\b/i],
+    ["GIVE", /\b(give|gives|gave|given|giving)\b/i],
+    ["KEEP", /\b(keep|keeps|kept|keeping)\b/i]
+  ];
+  const POWER_VERB_NAMES = POWER_VERB_FORMS.map((p) => p[0]);
+
+  function normalizeQuotes(str) {
+    return String(str || "").replace(/[\u2018\u2019\u02BC\u0060\u00B4]/g, "'");
+  }
+
+  function detectPowerVerbs(en) {
+    const text = normalizeQuotes(en);
+    if (!text.trim()) return [];
+    return POWER_VERB_FORMS.filter(([, re]) => re.test(text)).map(([name]) => name);
+  }
+
+  // AI 자기신고(배열/문자열 모두 허용) ∩ 실제 문장 검출 → 거짓 배지 0건
+  function normalizePowerVerbs(claimed, en) {
+    const detected = detectPowerVerbs(en);
+    if (!detected.length) return "";
+    const claimedList = (Array.isArray(claimed) ? claimed.join(" ") : String(claimed || ""))
+      .toUpperCase()
+      .split(/[^A-Z]+/)
+      .filter((v) => POWER_VERB_NAMES.includes(v));
+    const picked = [];
+    claimedList.forEach((v) => {
+      if (detected.includes(v) && !picked.includes(v)) picked.push(v);
+    });
+    const finalList = picked.length ? picked : detected;
+    return finalList.slice(0, 2).join(" + ");
+  }
+
+  // =========================================================
+  // v17: 🧩 영어 어순 덩어리(청크) 분절기 — 규칙 기반 O(n), API 0회
+  // =========================================================
+  const CK_PRONOUN_SUBJ = new Set(["i", "we", "you", "he", "she", "they", "it", "there", "this", "that", "these", "those"]);
+  const CK_OBJ_PRON = new Set(["me", "us", "you", "him", "her", "them", "it"]);
+  const CK_DETERMINERS = new Set(["the", "a", "an", "my", "your", "his", "her", "our", "their", "this", "these", "those", "some"]);
+  const CK_CONJ = new Set(["because", "if", "when", "while", "although", "though", "unless", "until", "since", "whether", "which", "who", "where", "before", "after"]);
+  const CK_PREPS = new Set(["to", "at", "in", "on", "for", "with", "from", "about", "by", "into", "during", "without", "over", "under", "through", "around", "near"]);
+  const CK_PARTICLES = new Set(["on", "in", "up", "out", "off", "over", "back", "along", "around", "down", "away"]);
+  const CK_PHRASAL_HEADS = new Set([
+    "hop", "log", "sign", "check", "carry", "turn", "pick", "get", "got", "put", "keep", "kept", "come", "came",
+    "go", "went", "move", "hold", "catch", "take", "took", "make", "made", "give", "gave", "look", "wrap", "figure",
+    "sort", "set", "find", "work", "fill", "hang", "show", "try", "call", "drop", "run", "ran", "hand", "log"
+  ]);
+  const CK_INF_TRIGGERS = new Set([
+    "want", "wants", "wanted", "need", "needs", "needed", "have", "has", "had", "going", "got", "used", "able",
+    "like", "likes", "liked", "love", "loves", "loved", "try", "tries", "tried", "plan", "plans", "planned",
+    "hope", "hopes", "hoped", "decide", "decided", "manage", "managed", "start", "started", "ask", "asked",
+    "help", "helped", "glad", "happy", "ready", "free", "easy", "hard", "nice", "would", "ought", "forget",
+    "forgot", "remember", "learn", "learned", "seem", "seems", "seemed", "agree", "agreed", "promise",
+    "promised", "expect", "expected", "sorry", "supposed", "begin", "began", "continue", "prefer", "wish"
+  ]);
+  const CK_THINK = new Set(["think", "thought", "know", "knew", "said", "say", "says", "hope", "believe", "sure", "glad", "realize", "realized", "feel", "felt", "mean", "guess", "heard", "told"]);
+  const CK_VERBISH = new Set([
+    "ate", "drank", "went", "got", "had", "took", "made", "came", "saw", "ran", "rode", "did", "was", "were",
+    "is", "are", "am", "will", "can", "could", "should", "would", "then", "also", "still", "finally", "later",
+    "bought", "sent", "gave", "met", "left", "felt", "slept", "read", "wrote", "spent", "found", "kept", "put",
+    "grab", "ride", "have", "go", "get", "make", "take", "eat", "drink", "watch", "play", "call", "send"
+  ]);
+  const CK_TIME = new Set(["tomorrow", "yesterday", "tonight", "today", "next", "last", "every"]);
+  const CK_TAIL_WORDS = new Set(["too", "please", "though", "either", "again", "right", "okay", "ok"]);
+  const CK_ABBR = new Set(["mr.", "mrs.", "ms.", "dr.", "st.", "a.m.", "p.m.", "vs.", "etc.", "e.g.", "i.e.", "jr.", "sr.", "no."]);
+
+  function ckWord(tok) {
+    return normalizeQuotes(tok)
+      .toLowerCase()
+      .replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, "");
+  }
+
+  function ckBase(tok) {
+    return ckWord(tok).split("'")[0];
+  }
+
+  function splitTokenSentences(tokens) {
+    const out = [];
+    let cur = [];
+    tokens.forEach((t, i) => {
+      cur.push(t);
+      const lw = t.toLowerCase().replace(/["'\u2019\u201d)\]]+$/g, "");
+      if (/[.!?]$/.test(lw) && !CK_ABBR.has(lw) && i < tokens.length - 1) {
+        out.push(cur);
+        cur = [];
+      }
+    });
+    if (cur.length) out.push(cur);
+    return out;
+  }
+
+  function ckShouldBreakBefore(tokens, i, cur, chunkCount) {
+    const prevTok = tokens[i - 1] || "";
+    const w = ckWord(tokens[i]);
+    const prevW = ckWord(prevTok);
+    const next = tokens[i + 1] ? ckWord(tokens[i + 1]) : "";
+    const nextBase = tokens[i + 1] ? ckBase(tokens[i + 1]) : "";
+    const remaining = tokens.length - i;
+
+    // ① 쉼표·세미콜론·콜론·대시 뒤 (단, 문장 끝 "…, too." 류 단문 종결어는 유지)
+    if (/[,;:\u2014\u2013]$/.test(prevTok)) {
+      if (remaining === 1 && CK_TAIL_WORDS.has(w)) return false;
+      return true;
+    }
+    if (cur.length < 2) return false;
+
+    // ② 등위·종속 접속사
+    if (w === "and" || w === "or" || w === "but") {
+      if (remaining < 3) return false; // 끝 2단어 병렬(eggs and toast.) 보호
+      if (CK_PRONOUN_SUBJ.has(nextBase)) return true;
+      if (CK_VERBISH.has(next) || /ed$/.test(next)) return true;
+      return cur.length >= 4;
+    }
+    if (w === "so") return CK_PRONOUN_SUBJ.has(nextBase);
+    if (w === "that") return CK_THINK.has(prevW);
+    if ((w === "ahead" || w === "instead") && next === "of") return true;
+    if (CK_CONJ.has(w)) {
+      return remaining >= 2;
+    }
+
+    // ③ 전치사구 시작 (부정사 to · 구동사 · How/What about 보호)
+    if (CK_PREPS.has(w)) {
+      if (remaining === 1) return false;
+      if (w === "about" && (prevW === "how" || prevW === "what")) return false;
+      if (w === "to" && (CK_INF_TRIGGERS.has(prevW) || /'d$/.test(prevW))) return false;
+      if (CK_PARTICLES.has(w) && CK_PHRASAL_HEADS.has(prevW)) return false;
+      return true;
+    }
+
+    // ④ 첫 절: 주어대명사 + 동사(+목적격 대명사) 뒤 목적어 한정사
+    if (
+      chunkCount === 0 &&
+      CK_DETERMINERS.has(w) &&
+      i >= 2 &&
+      remaining >= 2 &&
+      CK_PRONOUN_SUBJ.has(ckBase(cur[0])) &&
+      (cur.length === 2 || (cur.length === 3 && CK_OBJ_PRON.has(ckWord(cur[2]))))
+    ) {
+      return true;
+    }
+
+    // ⑤ 시간 부사 시작
+    if (CK_TIME.has(w) && cur.length >= 3 && !CK_DETERMINERS.has(prevW)) return true;
+
+    return false;
+  }
+
+  function chunkTokenSentence(tokens) {
+    if (tokens.length <= 5) return [tokens.join(" ")];
+    const chunks = [];
+    let cur = [];
+    for (let i = 0; i < tokens.length; i++) {
+      if (cur.length && ckShouldBreakBefore(tokens, i, cur, chunks.length)) {
+        chunks.push(cur);
+        cur = [];
+      }
+      cur.push(tokens[i]);
+    }
+    if (cur.length) chunks.push(cur);
+
+    // 쉼표로 끝나지 않는 1단어 고아 청크는 이웃 청크에 병합
+    const isLoneWord = (c) => c.length === 1 && !/[,;:\u2014\u2013]$/.test(c[0]);
+    const merged = [];
+    chunks.forEach((c) => {
+      if (isLoneWord(c) && merged.length) {
+        merged[merged.length - 1] = merged[merged.length - 1].concat(c);
+      } else {
+        merged.push(c);
+      }
+    });
+    if (merged.length > 1 && isLoneWord(merged[0])) {
+      merged[1] = merged[0].concat(merged[1]);
+      merged.shift();
+    }
+    return merged.map((c) => c.join(" "));
+  }
+
+  function formatEnglishChunks(en) {
+    const text = String(en || "").replace(/\s+/g, " ").trim();
+    if (!text) return [];
+    const tokens = text.split(" ");
+    const result = [];
+    splitTokenSentences(tokens).forEach((sent) => {
+      chunkTokenSentence(sent).forEach((c) => result.push(c));
+    });
+    return result;
+  }
+
+  // =========================================================
+  // v17: 🦴 『나만의 12문장 어순 뼈대』 프레임 & 검증
+  // =========================================================
+  const FALLBACK_BONES_FRAMEWORK = [
+    "상태 be동사", "소유 's", "4형식 give A B", "대명사 give him B", "3형식 give it to A", "주어·목적어 인칭변화",
+    "의문문 도치", "복수형·수일치", "부정 don't/didn't", "능력부정 can't", "의무·희망 must/want to", "미래 going to/will"
+  ].map((label, i) => ({ boneNo: i + 1, boneKey: `bone-${i + 1}`, boneLabel: label, guide: "" }));
+
+  function getBonesFramework() {
+    const fw = window.BONES_FRAMEWORK;
+    return Array.isArray(fw) && fw.length === 12 ? fw : FALLBACK_BONES_FRAMEWORK;
+  }
+
+  function getDefaultBonesRaw() {
+    const def = window.DEFAULT_12_BONES;
+    if (Array.isArray(def) && def.length === 12) return def;
+    return [
+      "The new design is really clean.", "This is my manager's laptop.", "I gave the client the final draft.",
+      "I sent him the file this morning.", "Please give it to the designer.", "She called me, and I called her back.",
+      "Is the meeting at three today?", "The samples are on your desk.", "I didn't get your email yesterday.",
+      "I can't make it to lunch today.", "I want to finish this before I go home.", "I'm going to call you tomorrow morning."
+    ].map((en, i) => ({ boneNo: i + 1, en, ko: "" }));
+  }
+
+  function decorateBone(boneNo, en, ko) {
+    const fw = getBonesFramework()[boneNo - 1] || {};
+    return {
+      boneNo,
+      boneKey: fw.boneKey || `bone-${boneNo}`,
+      boneLabel: fw.boneLabel || `뼈대 ${boneNo}`,
+      en: String(en || "").replace(/\s+/g, " ").trim(),
+      ko: String(ko || "").replace(/\s+/g, " ").trim()
+    };
+  }
+
+  function buildDefaultBones() {
+    return getDefaultBonesRaw().map((b, i) => decorateBone(i + 1, b.en, b.ko));
+  }
+
+  const MODAL_RE = /\b(will|can|could|must|would|should|shall|might|may|won't|can't|cannot)\b|'ll\b/i;
+  const DATIVE_TO_RE = /\b(give|gives|gave|given|giving|send|sends|sent|sending|show|shows|showed|shown|bring|brings|brought|tell|tells|told|hand|hands|handed|offer|offers|offered|pass|passes|passed|lend|lends|lent|buy|buys|bought|get|gets|got|make|makes|made|email|emails|emailed|pay|pays|paid|teach|teaches|taught)\s+(to|for)\b/i;
+  const PRON_TO_RE = /\b(it|them|this|that)\s+(to|for)\b/i;
+  // 수여 대상 전치사구(to the client / to Jimin) 검출 — 부정사(to check)는 허용
+  const RECIPIENT_TO_RE = /\b[Tt]o\s+(?:(?:the|a|an|my|your|his|her|our|their|him|them|me|us)\b|[A-Z][a-z]+)/;
+
+  const BONE_CHECKS = {
+    1: (s) => /\b(am|is|are|was|were)\b|'(m|s|re)\b/i.test(s) && !MODAL_RE.test(s),
+    2: (s) =>
+      (/\b(?!(?:it|that|what|there|here|he|she|who|let|where|how|this)'s\b)[a-z0-9]+'s\s+[a-z]/i.test(s) ||
+        /\b[a-z]+s'\s+[a-z]/i.test(s)) &&
+      !MODAL_RE.test(s),
+    3: (s) => !PRON_TO_RE.test(s) && !DATIVE_TO_RE.test(s) && !RECIPIENT_TO_RE.test(s) && !MODAL_RE.test(s),
+    4: (s) =>
+      /\b(him|her|them|me|us)\s+[a-z]/i.test(s) &&
+      !PRON_TO_RE.test(s) &&
+      !DATIVE_TO_RE.test(s) &&
+      !RECIPIENT_TO_RE.test(s) &&
+      !MODAL_RE.test(s),
+    5: (s) => /\b(it|them)\s+to\b/i.test(s) && !MODAL_RE.test(s),
+    6: (s) => /\b(i|we|he|she|they)\b/i.test(s) && /\b(me|us|him|her|them)\b/i.test(s) && !MODAL_RE.test(s),
+    7: (s) => /\?\s*["')\]]*\s*$/.test(s),
+    8: (s) => (/\b(are|were)\b/i.test(s) || /\b[a-z]+s\s+(have|need|look|seem)\b/i.test(s)) && !MODAL_RE.test(s),
+    9: (s) => /\b(don't|doesn't|didn't|do not|does not|did not)\b/i.test(s),
+    10: (s) => /\b(can't|cannot|can not)\b/i.test(s),
+    11: (s) => /\b(must|have to|has to|had to|want to|wants to|wanted to|need to|needs to)\b/i.test(s),
+    12: (s) => /\b(going to|will|won't)\b|'ll\b/i.test(s)
+  };
+
+  function checkBoneGrammar(boneNo, en) {
+    const fn = BONE_CHECKS[boneNo];
+    return typeof fn === "function" ? fn(normalizeQuotes(en)) : true;
+  }
+
+  // AI 응답 → { slots: {boneNo: {en, ko}}, failedNos: [...] } (구조·문법 검증)
+  function validateBones(res) {
+    const list = Array.isArray(res)
+      ? res
+      : res && Array.isArray(res.sentences)
+      ? res.sentences
+      : res && Array.isArray(res.bones)
+      ? res.bones
+      : [];
+    const slots = {};
+    list.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      let no = Math.floor(Number(item.boneNo || item.no || item.number));
+      if (!(no >= 1 && no <= 12)) no = idx + 1;
+      if (no < 1 || no > 12 || slots[no]) return;
+      const en = normalizeQuotes(item.en || item.english || "").replace(/\s+/g, " ").trim();
+      const ko = String(item.ko || item.korean || "").replace(/\s+/g, " ").trim();
+      if (!en || !ko || en.length > 160) return;
+      if (!checkBoneGrammar(no, en)) return;
+      slots[no] = { en, ko };
+    });
+    const failedNos = [];
+    for (let n = 1; n <= 12; n++) {
+      if (!slots[n]) failedNos.push(n);
+    }
+    return { slots, failedNos };
+  }
+
+  function sanitizeBonesStore(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.sentences) || raw.sentences.length !== 12) {
+      return null;
+    }
+    const sentences = raw.sentences.map((s, i) => decorateBone(i + 1, s && s.en, s && s.ko));
+    if (sentences.some((s) => !s.en)) return null;
+    return {
+      sentences,
+      generatedAt: Number(raw.generatedAt) > 0 ? Number(raw.generatedAt) : Date.now(),
+      source: raw.source === "ai" ? "ai" : "default",
+      keyword: String(raw.keyword || "").slice(0, 80)
+    };
+  }
+
   function buildSeedEntries() {
     const baseNow = Date.now();
     return [
@@ -24,6 +333,8 @@
         ko: "오늘 시안 확인 부탁드려요",
         basicEn: "Please check the design today.",
         naturalEn: "Could you take a look at the draft today?",
+        powerVerbEn: "Could you take a look at the draft and give me your thoughts today?",
+        powerVerbs: "TAKE + GIVE",
         advancedEn: "I'd appreciate it if you could review the proof today.",
         patternKey: "polite-request-check",
         patternLabel: "정중한 확인·검토 요청 (Could you take a look at ~?)",
@@ -45,6 +356,8 @@
         ko: "급한 일이 빨리 끝나서 정말 다행이야",
         basicEn: "I am very glad the urgent work finished early.",
         naturalEn: "What a relief that we wrapped up the urgent task so quickly.",
+        powerVerbEn: "I'm so glad we got the urgent job done so fast.",
+        powerVerbs: "GET",
         advancedEn: "Thankfully, we managed to get the urgent matter sorted out ahead of schedule.",
         patternKey: "relief-glad-that",
         patternLabel: "안도·다행 표현 (What a relief that ~)",
@@ -66,6 +379,8 @@
         ko: "오늘 오후 3시에 잠깐 통화 가능하세요?",
         basicEn: "Can we talk on the phone briefly at 3 PM today?",
         naturalEn: "Are you free for a quick call at 3 PM today?",
+        powerVerbEn: "Can you make time for a quick call at 3 PM today?",
+        powerVerbs: "MAKE",
         advancedEn: "Would you have a few minutes to hop on a quick call at 3 PM today?",
         patternKey: "schedule-availability-ask",
         patternLabel: "시간·일정 가능 여부 묻기 (Are you free for ~?)",
@@ -152,6 +467,9 @@
     const naturalEn = String(raw.naturalEn || basicEn || "").trim();
     const advancedEn = String(raw.advancedEn || naturalEn || "").trim();
     if (!naturalEn && !basicEn) return null;
+    // v17: 만능동사 버전은 폴백 없음 (없으면 UI에서 박스 생략)
+    const powerVerbEn = normalizeQuotes(raw.powerVerbEn || "").replace(/\s+/g, " ").trim();
+    const powerVerbs = normalizePowerVerbs(raw.powerVerbs, powerVerbEn);
 
     const coreFrame = String(raw.coreFrame || naturalEn).trim();
     const patternKey = slugifyPatternKey(raw.patternKey, coreFrame);
@@ -172,6 +490,8 @@
       basicEn: basicEn || naturalEn,
       naturalEn: naturalEn || basicEn,
       advancedEn: advancedEn || naturalEn || basicEn,
+      powerVerbEn,
+      powerVerbs,
       patternKey,
       patternLabel,
       coreFrame,
@@ -195,14 +515,32 @@
     );
   }
 
+  const STORE_VERSION = 2;
+
+  // v17: v1(v15/v16) 시드 엔트리에 만능동사 필드만 보강 (사용자 누적값 count·lastUsedAt 보존)
+  function migrateSeedPowerVerbs(entries) {
+    const seedMap = new Map(buildSeedEntries().map((s) => [s.id, s]));
+    let changed = false;
+    entries.forEach((e) => {
+      const tpl = seedMap.get(e.id);
+      if (tpl && !e.powerVerbEn && tpl.powerVerbEn) {
+        e.powerVerbEn = tpl.powerVerbEn;
+        e.powerVerbs = normalizePowerVerbs(tpl.powerVerbs, tpl.powerVerbEn);
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
   function loadStore() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) {
         const initial = {
-          version: 1,
+          version: STORE_VERSION,
           seeded: true,
-          entries: buildSeedEntries()
+          entries: buildSeedEntries(),
+          bones: null
         };
         saveStore(initial);
         return initial;
@@ -216,9 +554,10 @@
 
       if (!rawList) {
         const fallback = {
-          version: 1,
+          version: STORE_VERSION,
           seeded: true,
-          entries: buildSeedEntries()
+          entries: buildSeedEntries(),
+          bones: null
         };
         saveStore(fallback);
         return fallback;
@@ -227,17 +566,25 @@
       const entries = rawList
         .map((item, idx) => sanitizeEntry(item, idx))
         .filter(Boolean);
-
-      return {
-        version: 1,
+      const bones = sanitizeBonesStore(parsed && parsed.bones);
+      const loaded = {
+        version: STORE_VERSION,
         seeded: true,
-        entries
+        entries,
+        bones
       };
+
+      const migrated = migrateSeedPowerVerbs(entries);
+      if (migrated || !parsed || parsed.version !== STORE_VERSION) {
+        saveStore(loaded);
+      }
+      return loaded;
     } catch (_) {
       return {
-        version: 1,
+        version: STORE_VERSION,
         seeded: true,
-        entries: buildSeedEntries()
+        entries: buildSeedEntries(),
+        bones: null
       };
     }
   }
@@ -247,9 +594,10 @@
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          version: 1,
+          version: STORE_VERSION,
           seeded: true,
-          entries: storeObj.entries || []
+          entries: storeObj.entries || [],
+          bones: storeObj.bones || null
         })
       );
     } catch (err) {
@@ -475,7 +823,7 @@
 
     const prompt = `
 당신은 한국인의 실제 일상·업무 말버릇을 분석해 원어민 실전 영어로 바꿔주는 스피킹 코치입니다.
-사용자가 방금 한국어로 한 말을 3단계 영어 문장(쉬운 기본 / 원어민 실전 / 세련된 고급)으로 자연스럽게 번역하고, 이 문장의 핵심 영어 말하기 패턴(DNA)을 추출하세요.
+사용자가 방금 한국어로 한 말을 4가지 영어 문장(쉬운 기본 / 원어민 실전 / ⚡만능동사 6개로 쉽게 돌려 말하기 / 세련된 고급)으로 자연스럽게 번역하고, 이 문장의 핵심 영어 말하기 패턴(DNA)을 추출하세요.
 
 [사용자가 방금 한 한국어 문장]:
 "${cleanKo}"
@@ -486,6 +834,10 @@ ${existingPatternHint}
 [작성 규칙]:
 1. basicEn: 중학생도 바로 입 밖으로 꺼낼 수 있는 쉽고 짧은 기본 영어 1~2문장 (A1~A2).
 2. naturalEn: 미국·영국 원어민이 실제 일상이나 직장에서 가장 자연스럽게 쓰는 실전 표현 (B1~B2).
+2-1. powerVerbEn: 원어민 만능 동사 6개(get, take, make, put, give, keep) 중 1~2개를 문장의 핵심 동사로 써서, review/complete/receive/postpone/submit 같은 어려운 한자어식 단어 없이 중학생 단어로 쉽게 돌려 말한 자연스러운 영어 1문장 (A2~B1).
+   ★basicEn·naturalEn과 똑같은 문장 금지! get ~ done, make it, take a look, keep ~ing, give ~ a try, put ~ on hold, put ~ off 같은 6동사 구동사·관용구로 풀어 쓰세요.
+   예) "확인 부탁드려요" → "Could you take a look at it?" / "일정을 연기하자" → "Let's put it off until Friday." / "끝냈어" → "I got it done."
+2-2. powerVerbs: powerVerbEn에 실제로 쓴 만능 동사를 대문자 원형으로 " + " 연결 (예: "TAKE", "PUT + GET"). 반드시 powerVerbEn 안에 해당 동사(활용형 포함)가 실제로 들어 있어야 합니다.
 3. advancedEn: 격식 있거나 풍부한 어휘·구동사를 활용한 고급 표현 (B2~C1).
 4. patternKey: 영문 소문자와 하이픈(-)으로 된 정규화 슬러그 (예: "polite-request-check", "relief-glad-that", "schedule-availability-ask").
    ★중요: 위 [기존 누적 패턴 목록] 중 문법 구조나 화행(요청·제안·감사·안도·일정확인·의견제시 등)이 동일/유사한 패턴이 있다면 **반드시 기존 patternKey를 그대로 재사용**하여 패턴 사용 횟수가 정확히 합산되도록 하세요! 기존 목록에 없을 때만 새 patternKey를 만드세요.
@@ -500,6 +852,8 @@ ${existingPatternHint}
 {
   "basicEn": "...",
   "naturalEn": "...",
+  "powerVerbEn": "...",
+  "powerVerbs": "TAKE + GIVE",
   "advancedEn": "...",
   "patternKey": "...",
   "patternLabel": "...",
@@ -555,6 +909,8 @@ ${existingPatternHint}
         ko: cleanKo,
         basicEn: res.basicEn,
         naturalEn: res.naturalEn,
+        powerVerbEn: res.powerVerbEn,
+        powerVerbs: res.powerVerbs,
         advancedEn: res.advancedEn,
         patternKey,
         patternLabel,
@@ -580,15 +936,18 @@ ${existingPatternHint}
     };
   }
 
+  const PLAY_TIERS = ["natural", "basic", "power", "advanced"];
+
   function pickEnglishByMode(entry, modePref) {
+    if (!entry) return "";
     if (modePref === "basic") return entry.basicEn || entry.naturalEn;
     if (modePref === "advanced") return entry.advancedEn || entry.naturalEn;
+    if (modePref === "power") return entry.powerVerbEn || entry.naturalEn || entry.basicEn;
     return entry.naturalEn || entry.basicEn;
   }
 
   function buildTopSentencesLesson(modePref = "natural", limit = 8) {
-    const normalizedMode =
-      modePref === "basic" || modePref === "advanced" ? modePref : "natural";
+    const normalizedMode = PLAY_TIERS.includes(modePref) ? modePref : "natural";
     const safeLimit = Math.max(1, Number(limit) || 8);
 
     const realEntries = store.entries.filter((e) => !e.isSeed);
@@ -643,6 +1002,175 @@ ${existingPatternHint}
       .join(", ");
 
     return `사용자가 평소 자주 쓰는 핵심 말 패턴 TOP ${topPatterns.length}: ${patternSummary}. 최근 실제 한 말: ${recentUtterances}`;
+  }
+
+  // =========================================================
+  // v17: 레거시 엔트리 ⚡만능동사 버전 lazy 업그레이드 (엔트리별 1회)
+  // =========================================================
+  const powerUpgradeInFlight = new Map(); // id -> Promise
+
+  function needsPowerVerbUpgrade(id) {
+    const target = store.entries.find((e) => e.id === id);
+    return !!target && !target.powerVerbEn && !powerUpgradeInFlight.has(id);
+  }
+
+  function upgradeEntryPowerVerb(id, callGeminiJsonFn) {
+    if (powerUpgradeInFlight.has(id)) return powerUpgradeInFlight.get(id);
+    const target = store.entries.find((e) => e.id === id);
+    if (!target) return Promise.resolve(null);
+    if (target.powerVerbEn) return Promise.resolve(cloneEntry(target));
+
+    const caller =
+      typeof callGeminiJsonFn === "function" ? callGeminiJsonFn : defaultCallGeminiJson;
+    const prompt = `
+당신은 원어민 만능 동사 6개(get, take, make, put, give, keep)로 어려운 영어를 쉽게 돌려 말하게 해주는 스피킹 코치입니다.
+[한국어 원문]: "${target.ko}"
+[원어민 표현]: "${target.naturalEn}"
+[기본 표현]: "${target.basicEn}"
+규칙: 만능 동사 6개 중 1~2개를 핵심 동사로 써서, 어려운 한자어식 단어 없이 중학생 단어로 쉽게 돌려 말한 자연스러운 영어 1문장(A2~B1)을 만드세요.
+위 원어민·기본 표현과 똑같은 문장은 금지이며 get ~ done, make it, take a look, keep ~ing, give ~ a try, put ~ off 같은 구동사·관용구를 활용하세요.
+반드시 JSON만: {"powerVerbEn": "...", "powerVerbs": "TAKE + GIVE"}
+`.trim();
+
+    const p = Promise.resolve()
+      .then(() => caller(prompt))
+      .then((res) => {
+        const en = normalizeQuotes(res && res.powerVerbEn).replace(/\s+/g, " ").trim();
+        const live = store.entries.find((e) => e.id === id);
+        if (!en || !live) return live ? cloneEntry(live) : null;
+        if (!live.powerVerbEn) {
+          live.powerVerbEn = en;
+          live.powerVerbs = normalizePowerVerbs(res.powerVerbs, en);
+          saveStore(store);
+        }
+        return cloneEntry(live);
+      })
+      .finally(() => {
+        powerUpgradeInFlight.delete(id);
+      });
+    powerUpgradeInFlight.set(id, p);
+    return p;
+  }
+
+  // =========================================================
+  // v17: 🦴 『나만의 12문장 어순 뼈대』 조회 · AI 재합성 · 초기화
+  // =========================================================
+  function getMyBones() {
+    if (store.bones && Array.isArray(store.bones.sentences) && store.bones.sentences.length === 12) {
+      return {
+        sentences: store.bones.sentences.map((s) => ({ ...s })),
+        isCustom: store.bones.source === "ai",
+        generatedAt: store.bones.generatedAt || 0,
+        keyword: store.bones.keyword || ""
+      };
+    }
+    return { sentences: buildDefaultBones(), isCustom: false, generatedAt: 0, keyword: "" };
+  }
+
+  function resetMyBones() {
+    store.bones = null;
+    saveStore(store);
+    return getMyBones();
+  }
+
+  function buildBonesMaterial(keyword) {
+    const realEntries = store.entries.filter((e) => !e.isSeed);
+    // QA R2 #1: 신규 사용자(실제 기록 0개 + 키워드 없음)도 시드 문장 + 기본 직장·일상 상황으로 정상 재합성
+    const pool = realEntries.length ? realEntries : store.entries.length ? store.entries : buildSeedEntries();
+    const topPool = [...pool]
+      .sort((a, b) => {
+        const diff = (Number(b.count) || 1) - (Number(a.count) || 1);
+        if (diff !== 0) return diff;
+        return (Number(b.lastUsedAt) || 0) - (Number(a.lastUsedAt) || 0);
+      })
+      .slice(0, 8);
+    const sentenceLines = topPool
+      .map((e, i) => `${i + 1}. "${e.ko}" => "${e.naturalEn}"`)
+      .join("\n");
+    const vocabSet = [];
+    topPool.forEach((e) => {
+      (e.vocab || []).forEach((v) => {
+        if (vocabSet.length < 10 && !vocabSet.includes(v)) vocabSet.push(v);
+      });
+    });
+    const summary = realEntries.length
+      ? getPersonalContextSummary()
+      : "아직 기록이 적은 신규 학습자입니다. 디자인·인쇄 업무(시안, 거래처, 인쇄, 일정)와 일상(식사, 가족, 통화) 기본 상황을 활용하세요.";
+    return {
+      summary,
+      sentenceLines: sentenceLines || "- (기록 없음)",
+      vocabLine: vocabSet.length ? vocabSet.join(", ") : "(없음)",
+      keyword: String(keyword || "").trim().slice(0, 80)
+    };
+  }
+
+  function buildBonesPrompt(material) {
+    const frameworkLines = getBonesFramework()
+      .map((f, i) => {
+        const ex = (getDefaultBonesRaw()[i] || {}).en || "";
+        return `${f.boneNo}. ${f.boneLabel}: ${f.guide || ""} (예: ${ex})`;
+      })
+      .join("\n");
+    return `
+당신은 팀 페리스(Tim Ferriss)의 '12문장 어순 해체법'으로 한국인 학습자가 영어 어순 뼈대를 체화하도록 돕는 코치입니다.
+아래 [12개 어순 뼈대]의 번호와 문법 구조를 절대 바꾸지 말고, [학습자 재료]의 실제 상황·단어를 각 문장에 1개 이상 넣어 '나만의 12문장'을 만드세요.
+
+[12개 어순 뼈대 — 번호·구조 고정]
+${frameworkLines}
+
+[학습자 재료]
+- 말버릇 요약: ${material.summary}
+- 자주 한 말:
+${material.sentenceLines}
+- 핵심 어휘: ${material.vocabLine}
+- 꼭 넣고 싶은 키워드: ${material.keyword || "(없음)"}
+
+[규칙]
+- 각 문장 5~12단어, A2~B1, 실제 직장·일상에서 바로 쓰는 자연스러운 말. ko는 자연스러운 한국어 해석.
+- 3·4번은 전치사 to/for를 절대 쓰지 말고 '사람 + 물건' 순서로만 쓰세요. 5번은 반드시 'it/them + to + 사람' 구조입니다.
+- 1~9번(7번 의문문, 9번 don't/didn't 제외)에는 will/can/must/would 등 조동사를 쓰지 마세요. 7번은 be/do 도치 + 물음표, 9번은 don't/doesn't/didn't만 사용하세요.
+
+반드시 JSON만 응답하세요:
+{"sentences":[{"boneNo":1,"en":"...","ko":"..."}, ... boneNo 1~12 순서대로 정확히 12개]}
+`.trim();
+  }
+
+  async function regenerateMyBones(keyword, callGeminiJsonFn) {
+    const caller =
+      typeof callGeminiJsonFn === "function" ? callGeminiJsonFn : defaultCallGeminiJson;
+    const material = buildBonesMaterial(keyword);
+    const prompt = buildBonesPrompt(material);
+
+    let best = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await caller(prompt);
+        const checked = validateBones(res);
+        if (!best || checked.failedNos.length < best.failedNos.length) best = checked;
+        if (best.failedNos.length <= 2) break;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (!best || best.failedNos.length >= 12) {
+      throw lastErr || new Error("나만의 12문장 생성에 실패했습니다. 다시 시도해 주세요.");
+    }
+
+    const defaults = buildDefaultBones();
+    const sentences = [];
+    for (let n = 1; n <= 12; n++) {
+      const slot = best.slots[n];
+      sentences.push(slot ? decorateBone(n, slot.en, slot.ko) : defaults[n - 1]);
+    }
+    store.bones = {
+      sentences,
+      generatedAt: Date.now(),
+      source: "ai",
+      keyword: material.keyword
+    };
+    saveStore(store);
+    return { ...getMyBones(), replacedNos: best.failedNos.slice() };
   }
 
   // =========================================================
@@ -1031,10 +1559,11 @@ ${existingPatternHint}
   // =========================================================
   function exportRaw() {
     return {
-      version: 1,
+      version: STORE_VERSION,
       seeded: true,
       exportedAt: Date.now(),
-      entries: store.entries.map(cloneEntry)
+      entries: store.entries.map(cloneEntry),
+      bones: store.bones ? { ...store.bones, sentences: store.bones.sentences.map((s) => ({ ...s })) } : null
     };
   }
 
@@ -1052,10 +1581,15 @@ ${existingPatternHint}
       .map((item, idx) => sanitizeEntry(item, idx))
       .filter(Boolean);
 
+    migrateSeedPowerVerbs(sanitized);
+    const importedBones = sanitizeBonesStore(data && data.bones);
+
     store = {
-      version: 1,
+      version: STORE_VERSION,
       seeded: true,
-      entries: sanitized
+      entries: sanitized,
+      // 백업에 bones가 없으면(v16 이하 백업) 현재 나만의 12문장 유지
+      bones: importedBones || store.bones || null
     };
     saveStore(store);
     return { importedCount: sanitized.length };
@@ -1077,6 +1611,19 @@ ${existingPatternHint}
     getPersonalContextSummary,
     startVoiceCapture,
     exportRaw,
-    importRaw
+    importRaw,
+    // v17
+    PLAY_TIERS,
+    POWER_VERB_NAMES,
+    detectPowerVerbs,
+    normalizePowerVerbs,
+    needsPowerVerbUpgrade,
+    upgradeEntryPowerVerb,
+    formatEnglishChunks,
+    getMyBones,
+    regenerateMyBones,
+    resetMyBones,
+    validateBones,
+    checkBoneGrammar
   };
 })();
